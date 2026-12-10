@@ -26,6 +26,7 @@ tests check it), so [upgrading nanopb](docs/upgrading-nanopb.md) is a plain merg
 10. [Layout](#10-layout)
 11. [More documentation](#11-more-documentation)
 
+<a name="1-install"></a>
 ## 1. Install
 
 Python 3.8 or newer, with nanopb's generator packages:
@@ -41,6 +42,7 @@ Run the tool in either of these two ways (the same tool):
 On Windows, `python3` is often only the Microsoft Store stub: use `python` (check with
 `python --version`).
 
+<a name="2-install-the-wireshark-tools"></a>
 ## 2. Install the Wireshark tools
 
 **You need** Wireshark 3.6 or newer **built with Lua**: Help > About Wireshark must say
@@ -56,7 +58,9 @@ Without `--protos-root`, choose the folder later in **Tools > nanopb > Set proto
 directory**.
 
 **All options.** Every option is saved and pre-fills the matching field of the
-Tools > nanopb dialogs; you can change each of them there later.
+Tools > nanopb dialogs; you can change each of them there later. `--optimize` is the
+exception: it is used only when you give it, so an install without `--optimize` turns it
+off again.
 
 | Option | What it does | Example |
 |---|---|---|
@@ -65,9 +69,10 @@ Tools > nanopb dialogs; you can change each of them there later.
 | `--dev` | run this checkout instead of an installed copy (for editing the tool itself) | `--dev` |
 | `--include-prefix DIR` | Generate C: include nanopb headers as `<DIR/pb.h>` | `--include-prefix NanoPB` |
 | `--header-dir DIR` | Generate C: generated files include each other as `"DIR/<file>"` (`{unit}` = protocol folder) | `--header-dir "filter/{unit}"` |
-| `--first-include FILES` | Generate C: `#include` these first in every generated file (space separated) | `--first-include filter_source_include.h` |
-| `--compile-if NAMES` | Generate C: wrap every `.c`/`.h` in `#ifdef NAME ... #endif` (space separated: all must be defined) | `--compile-if CONFIG_COMPILE_FILTER` |
-| `--optimize LEVEL` | Generate C: `#pragma GCC optimize` in every generated `.c` | `--optimize O2` |
+| `--c-include FILES` | optional. Generate C: `#include` these first in every generated `.c`, before the `#ifdef` (space separated) | `--c-include filter_source_include.h` |
+| `--h-include FILES` | optional. Generate C: `#include` these first in every generated `.h` (space separated) | `--h-include project_types.h` |
+| `--compile-if NAMES` | Generate C: wrap every generated `.c` in `#ifdef NAME ... #endif` (space separated: all must be defined); the `.h` files are not wrapped | `--compile-if CONFIG_COMPILE_FILTER` |
+| `--optimize LEVEL` | optional. Generate C: `#pragma GCC optimize` in every generated `.c`; only when given (not kept from an earlier install) | `--optimize O2` |
 | `--any-value-size BYTES` | Generate C and packets: size of `google.protobuf.Any.value` (0 = computed) | `--any-value-size 2048` |
 | `--packet-sizes LIST` | Generate test packets: extra packets per size range | `--packet-sizes small,medium,large,fragmented` |
 
@@ -76,8 +81,11 @@ Tools > nanopb dialogs; you can change each of them there later.
 
     python validate/nanopb_validate wireshark install --protos-root path/to/protos \
         --include-prefix NanoPB --header-dir "filter/{unit}" \
-        --first-include filter_source_include.h --compile-if CONFIG_COMPILE_FILTER \
+        --c-include filter_source_include.h --compile-if CONFIG_COMPILE_FILTER \
         --optimize O2 --packet-sizes small,medium,large,fragmented
+
+Leave out `--optimize O2` and the generated `.c` files get no `#pragma` (your build's
+flags decide); leave out `--c-include` / `--h-include` and nothing extra is included.
 
 **Where it goes.** The personal Lua plugins folder (Help > About Wireshark > Folders):
 `%APPDATA%\Wireshark\plugins` on Windows, `~/.local/lib/wireshark/plugins` on Linux.
@@ -103,6 +111,7 @@ settings are kept). **Uninstall:** close Wireshark and delete `nanopb_studio.lua
 Step-by-step first run: [docs/wireshark.md](docs/wireshark.md). Every menu, field and
 file: [docs/wireshark-reference.md](docs/wireshark-reference.md).
 
+<a name="3-quick-start"></a>
 ## 3. Quick start
 
 From `validate/`:
@@ -127,6 +136,7 @@ A protocol's `.proto` files may sit in folders of their own (`messages/`, `enums
 imports may be relative to the importing file, to the protocol folder or to the protos
 folder.
 
+<a name="4-commands"></a>
 ## 4. Commands
 
 Every command takes `--help`.
@@ -153,8 +163,9 @@ Folder commands print a JSON result (the Wireshark plugins read it) ending in
 | `--filter-name NAME` | name the filter `NAME_udp` / `NAME_tcp` (default `{unit}` = protocol folder) |
 | `--include-prefix NanoPB` | `#include <NanoPB/pb.h>` (the runtime then goes to `<out>/<p>/NanoPB/`) |
 | `--header-dir "filter/{unit}"` | generated files include each other as `"filter/camera/camera_validate.h"` |
-| `--first-include FILE` | `#include "FILE"` at the top of every generated file, before the `#ifdef` |
-| `--compile-if NAME` | wrap every generated file in `#ifdef NAME ... #endif` |
+| `--c-include FILE` | optional: `#include "FILE"` at the top of every generated `.c`, before the `#ifdef` |
+| `--h-include FILE` | optional: `#include "FILE"` at the top of every generated `.h` |
+| `--compile-if NAME` | wrap every generated `.c` in `#ifdef NAME ... #endif` (the `.h` files are not wrapped) |
 | `--optimize O2` | `#pragma GCC optimize` in every generated `.c` |
 | `--any-value-size N` | size of `google.protobuf.Any.value` (default: computed) |
 | `--allow-callbacks` | allow fields without a size (`pb_callback_t`); default: an error |
@@ -173,6 +184,7 @@ Folder commands print a JSON result (the Wireshark plugins read it) ending in
 | `--seed N`, `--format pcap` | random seed; pcap instead of pcapng |
 | `--no-install` | do not touch the Wireshark plugins folder |
 
+<a name="5-using-the-generated-c"></a>
 ## 5. Using the generated C
 
 Compile the generated files with nanopb's runtime (`pb_encode.c`, `pb_decode.c`,
@@ -201,6 +213,7 @@ Good to know:
 Logging with your own context, `google.protobuf.Any` sizes, fitting the files into your
 tree, and every switch: **[docs/generated-c.md](docs/generated-c.md)**.
 
+<a name="6-build-systems"></a>
 ## 6. Build systems
 
 | Build | How |
@@ -223,6 +236,7 @@ CMake options for any of the CMake lines:
 The CMake files are built and run by `test_cmake_install.py` and `test_build_addons.py`
 (skipped where `cmake` is missing); the make file is not exercised by the tests.
 
+<a name="7-tests"></a>
 ## 7. Tests
 
     python -m nanopb_validate test --py          # ~2 minutes
@@ -237,6 +251,7 @@ All four groups, nanopb's own tests included, step by step:
 Linux (Python 3.11 and the newest) for every push and pull request that changes `validate/`,
 the runtime or the generator, with `cmake`, `lupa` and `tshark` installed so nothing is skipped.
 
+<a name="8-protos-from-buf-protovalidate"></a>
 ## 8. Protos from buf (protovalidate)
 
 Protos with `buf.validate` rules? One command adds our rules and nanopb sizes next to
@@ -247,6 +262,7 @@ them. buf keeps working, and every buf option, import and comment stays:
 
 How it works, its options and the report: [docs/buf-to-validate.md](docs/buf-to-validate.md).
 
+<a name="9-upgrading-nanopb"></a>
 ## 9. Upgrading nanopb
 
     git fetch upstream
@@ -257,6 +273,7 @@ How it works, its options and the report: [docs/buf-to-validate.md](docs/buf-to-
 Step by step, offline too, and what to do if a test fails:
 [docs/upgrading-nanopb.md](docs/upgrading-nanopb.md).
 
+<a name="10-layout"></a>
 ## 10. Layout
 
 ```
@@ -294,6 +311,7 @@ validate/
   docs/                the documentation below
 ```
 
+<a name="11-more-documentation"></a>
 ## 11. More documentation
 
 | Page | What is in it |

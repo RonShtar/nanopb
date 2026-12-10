@@ -15,6 +15,7 @@ Nanopb validation provides declarative constraints for Protocol Buffer messages 
 - [Performance Considerations](#performance-considerations)
 - [Error Messages](#error-messages)
 
+<a name="overview"></a>
 ## Overview
 
 The validation feature allows you to:
@@ -23,6 +24,7 @@ The validation feature allows you to:
 - Validate messages before encoding or after decoding
 - Get detailed violation reports without dynamic memory allocation
 
+<a name="enabling-validation"></a>
 ## Enabling Validation
 
 One command generates the messages and their validators:
@@ -59,6 +61,7 @@ their headers can be included in one file. Wire format and `type_url`s do not ch
 With several protocols in one run and `--with-runtime`, the runtime is copied
 once to `<out>/common/` (add `-I <out>/common`, compile it once).
 
+<a name="with-protoc-directly"></a>
 ### With protoc directly
 
 `gen` runs protoc with two plugins: nanopb's, then
@@ -96,6 +99,7 @@ view of the file in order to see the same mangled type names.
 > same is true for a handful of field-level options; see
 > [Unimplemented Options](#unimplemented-options).
 
+<a name="field-level-constraints"></a>
 ## Field-Level Constraints
 
 ### Numeric Constraints
@@ -237,6 +241,7 @@ and the Wireshark dissector use the same meaning.
 `validate.proto` but not yet enforced -- see
 [Unimplemented Options](#unimplemented-options).
 
+<a name="message-level-constraints"></a>
 ## Message-Level Constraints
 
 **Not yet enforced.** `requires`, `mutex`, and `at_least` are fully declared
@@ -290,6 +295,7 @@ message Contact {
 }
 ```
 
+<a name="using-generated-validation-code"></a>
 ## Using Generated Validation Code
 
 ### Basic Validation
@@ -339,6 +345,7 @@ if (!pb_validate_decode(&stream, MyMessage, &msg)) {
 }
 ```
 
+<a name="configuration-options"></a>
 ## Configuration Options
 
 ### Compile-Time Settings
@@ -367,6 +374,7 @@ only answers pass/fail, skips all path bookkeeping and is noticeably faster.
 The generated packet filters do this unless `PB_VALIDATE_DEBUG` is defined.
 See [Validation performance](performance.md) for measurements.
 
+<a name="debug-mode"></a>
 ### Debug Mode
 
 `PB_VALIDATE_DEBUG` is a single compile-time switch between two behaviors.
@@ -421,6 +429,7 @@ Passed via `--nanopb-validate_opt=` (or before the `:` in
   `pkg_Msg_filter_udp` for an entrypoint. `gen PROTOS_DIR` always passes it:
   `<protocol folder>_udp`.
 
+<a name="calling-a-filter-and-drop-logs"></a>
 #### Calling a filter, and drop logs
 
 ```c
@@ -444,7 +453,7 @@ void filter_error(void *ctx, const char *msg);                     /* yours */
 Every drop then calls `filter_error(ctx, "<filter>: drop: <reason>\n")` with the `ctx`
 of that call, from every function of the filter (also inside nested `Any`s). It must
 be defined where the generated `<protocol>.pb.c` is compiled: put it in a header and
-generate with `--first-include that_header.h`, or pass it with `-D` / `-include`.
+generate with `--c-include that_header.h`, or pass it with `-D` / `-include`.
 
 **Without ctx.** If `PB_VALIDATE_FILTER_LOG_CTX` is not defined, the drop goes to
 `PB_VALIDATE_FILTER_DROP(filter_name, reason)` and `ctx` is not used. That passes one string, `"<filter>: drop: <reason>\n"` (joined at
@@ -476,6 +485,7 @@ The runtime defines `PB_VALIDATE_RUNTIME_VERSION`; generated code stops with an
 `#error` when `pb_validate.h` is older than the generator (copy `pb_validate.c/.h`
 from the same checkout).
 
+<a name="protocol-filter"></a>
 #### Protocol filter
 
 With `--protocol-filter=NAME` the plugin also writes `NAME_filter.h` /
@@ -605,6 +615,7 @@ Apply `--filter` only to the invocation that compiles the `.proto` defining the
 entrypoint. If the named message is not in the descriptors the plugin was
 given, generation fails rather than silently producing no filter.
 
+<a name="limitations"></a>
 ## Limitations
 
 1. **No Regex Support**: Pattern matching is limited to simple string operations (contains, prefix, suffix)
@@ -615,6 +626,7 @@ given, generation fails rather than silently producing no filter.
 3. **No Heap Usage**: All validation data structures are statically allocated
 4. **Proto3 Only**: Currently only supports proto3 syntax
 
+<a name="unimplemented-options"></a>
 ### Unimplemented Options
 
 These options are declared in `validate.proto`, parsed, and (for the
@@ -634,6 +646,7 @@ message/field and option, not a silently-ignored no-op:
 Remove the option from the `.proto` (or wait for the option to gain support)
 if generation fails citing one of these.
 
+<a name="integration-with-build-systems"></a>
 ## Integration with Build Systems
 
 ### Make
@@ -661,6 +674,7 @@ single `proto_common.compile()` action and one plugin, so running a second
 plugin that injects into nanopb's output would need a separate toolchain plus
 declared `_validate.h`/`_validate.c` outputs.
 
+<a name="performance-considerations"></a>
 ## Performance Considerations
 
 - Rule data is stored in const arrays in program memory
@@ -682,6 +696,7 @@ declared `_validate.h`/`_validate.c` outputs.
   compile-time switches that matter (`PB_BUFFER_ONLY`, `PB_NO_ERRMSG`,
   `PB_VALIDATE_FILTER_STATIC_BUFFERS`, ...)
 
+<a name="error-messages"></a>
 ## Error Messages
 
 Validation errors include:

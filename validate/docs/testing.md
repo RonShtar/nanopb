@@ -26,6 +26,7 @@ measures upstream nanopb, and a failure there is not caused by this fork.
 - [6. Windows without gcc or MSVC](#6-windows-without-gcc-or-msvc)
 - [7. If something fails](#7-if-something-fails)
 
+<a name="0-set-up-once"></a>
 ## 0. Set up once
 
 ```
@@ -38,6 +39,7 @@ A C compiler (gcc or clang) is needed for 1, 2 and the C parts of 3. `cmake` and
 without them. `valgrind` is used by step 1 where installed (Linux). `tshark` is only
 for step 4.
 
+<a name="1-nanopbs-own-tests"></a>
 ## 1. nanopb's own tests
 
 ```
@@ -50,6 +52,7 @@ lines; each case prints `[ OK ]`. On macOS use `scons CC=clang CXX=clang++`. Fla
 are in `tests/SConstruct`: `NOVALGRIND=1` (skip valgrind), `NOUNSAFE=1` (skip tests that
 break memory safety on purpose).
 
+<a name="2-our-c-tests"></a>
 ## 2. Our C tests
 
 ```
@@ -62,6 +65,7 @@ Pass: `scons: done building targets.` and `[ OK ]` for each program. Cases here:
 validators for every rule type, `filter_any`, `filter_multi`, `filter_oneof`,
 `filter_protocol` (the generated packet filter), imports, 64-bit limits, a benchmark.
 
+<a name="3-our-python-tests"></a>
 ## 3. Our Python tests
 
 ```
@@ -74,7 +78,7 @@ What is in it:
 
 | File | Covers |
 |---|---|
-| `test_backend.py` | generation: merged C per protocol, rules, filters, `--compile-if`, `--first-include`, `--header-dir`, errors that must be clear |
+| `test_backend.py` | generation: merged C per protocol, rules, filters, `--compile-if` (only the `.c`), `--c-include`, `--h-include`, `--header-dir`, errors that must be clear |
 | `test_filter_runtime.py` | the generated packet filter on real packets, built twice (stack and `PB_VALIDATE_FILTER_STATIC_BUFFERS`): `Any` in `Any`, in a oneof, in a sub-message, size and depth limits; with the default exact `Any.value` a message carrying `Any`s that is bigger is dropped; also at `-O2` under UBSan |
 | `test_abi_check.py` | generated code built with other `PB_VALIDATE_*` / `PB_FIELD_32BIT` values than `pb_validate.c` does not link (it used to corrupt memory at `-O2`); the same values link and leave guard bytes intact |
 | `test_required_and_errors.py` | `required` on every kind of field (C, test data, dissector agree); protoc errors shown once with a hint (missing `import "validate.proto";`, syntax); the buf converter adds the import |
@@ -108,6 +112,7 @@ NANOPB_TEST_CMAKE=/opt/cmake-3.18/bin/cmake python -m pytest -q validate/tests/p
 `test_cmake_install.py` also needs `protoc` where nanopb's `CMakeLists.txt` finds it
 (on PATH, or in `generator/` as `protoc`).
 
+<a name="4-real-wireshark-optional"></a>
 ## 4. Real Wireshark (optional)
 
 ```
@@ -117,12 +122,14 @@ TSHARK=/path/to/tshark python -m pytest -q validate/tests/py/test_tshark.py
 It dissects `validate/tests/py/live/` captures with the installed plugins and checks
 the verdicts. `live/CHECKLIST.md` is the manual walk through the Wireshark menus.
 
+<a name="5-all-of-it-in-one-go"></a>
 ## 5. All of it, in one go
 
 ```
 (cd tests && scons) && (cd validate/tests/c && scons) && python validate/nanopb_validate test --py
 ```
 
+<a name="6-windows-without-gcc-or-msvc"></a>
 ## 6. Windows without gcc or MSVC
 
 Use zig as the compiler (`pip install ziglang`) and let SCons believe it is gcc:
@@ -171,6 +178,7 @@ full history, so the separation test can find the commit in `validate/UPSTREAM`.
 tests (group 1) run in nanopb's workflows. A pull request from a fork runs only after the
 repository owner clicks **Approve and run workflows** on it.
 
+<a name="7-if-something-fails"></a>
 ## 7. If something fails
 
 * `unknown warning option` / `is a C99 extension` with zig: the shims are not first on
