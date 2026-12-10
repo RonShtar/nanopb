@@ -155,7 +155,9 @@ class StaticStorageTests(unittest.TestCase):
         for name in ('radar.pb.c', 'radar_validate.c'):
             with open(os.path.join(out, 'radar', name)) as handle:
                 text = handle.read()
-            block = '#if defined(__GNUC__) && !defined(__clang__)\n#pragma GCC optimize ("O2")\n#endif\n'
+            # Release builds only: a PB_VALIDATE_DEBUG build keeps its own flags (-O0 -g3).
+            block = ('#if defined(__GNUC__) && !defined(__clang__) && !defined(PB_VALIDATE_DEBUG)\n'
+                     '#pragma GCC optimize ("O2")\n#endif\n')
             self.assertIn(block, text, name)
             self.assertLess(text.index(block), text.index('#include'), name)
         self.assertNotIn('#pragma GCC optimize', self.header(out, 'radar'))

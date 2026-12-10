@@ -29,6 +29,40 @@ from filter_model import (ANY_FQN, GeneratorError, RET_ALLOW, RET_REJECT, Route,
 # ---------------------------------------------------------------------------
 
 
+def reject_lines(indent, public_name, reason, recheck=None, decoded=None):
+    """Drop a packet: the drop line (every build), then why (PB_VALIDATE_FILTER_REASONS,
+    see pb_validate.h), then `return -1;`.
+
+    recheck=(validator, message expression): the validator ran with NULL violations
+    (the fast pass); it runs again with a violations buffer, only for this dropped
+    packet, and every violated rule is logged with its field path.
+    decoded=(stream, size expression): pb_decode failed; nanopb's error and the byte
+    it stopped at are logged.
+    """
+    text = reason.replace('"', "'")
+    yield drop_line(indent, public_name, reason)
+    if recheck:
+        validator, target = recheck
+        yield '#ifdef PB_VALIDATE_FILTER_REASONS\n'
+        yield '%s{\n' % indent
+        yield '#ifdef PB_VALIDATE_FILTER_STATIC_BUFFERS\n'
+        yield '%s    static pb_violations_t violations;\n' % indent
+        yield '#else\n'
+        yield '%s    pb_violations_t violations;\n' % indent
+        yield '#endif\n'
+        yield '%s    pb_violations_init(&violations);\n' % indent
+        yield '%s    (void)%s(%s, &violations);\n' % (indent, validator, target)
+        yield '%s    pb_validate_filter_report(ctx, "%s", &violations);\n' % (indent, text)
+        yield '%s}\n' % indent
+        yield '#endif\n'
+    if decoded:
+        stream, size = decoded
+        yield '#ifdef PB_VALIDATE_FILTER_REASONS\n'
+        yield '%spb_validate_filter_decode_error(ctx, "%s", &%s, %s);\n' % (indent, text, stream, size)
+        yield '#endif\n'
+    yield '%sreturn %s;\n' % (indent, RET_REJECT)
+
+
 class FilterEmitter(object):
     """Render a :class:`FilterSpec` as C.
 
@@ -97,28 +131,16 @@ class FilterEmitter(object):
 
     # -- source (.pb.c, insertion point "eof") ------------------------------
 
-    def _reject_lines(self, indent, reason, with_violations=False):
-        """Emit `return RET_REJECT;`, preceded (only in debug builds) by a
-        log of why through the pluggable PB_VALIDATE_FILTER_LOG hook.
+    def _reject_lines(self, indent, reason, recheck=None, decoded=None):
+        """The drop line, then (PB_VALIDATE_FILTER_REASONS) why, then `return RET_REJECT;`.
 
-        The whole debug block is inside `#ifdef PB_VALIDATE_DEBUG`, so a
-        normal (non-debug) build carries none of this: no extra code, no
-        dependency on `violations` having been populated.
+        recheck=(validator, message expression): the validator ran with NULL
+        violations; it runs again with a buffer, and every violated rule is logged.
+        decoded=(stream, size expression): pb_decode failed; nanopb's error and
+        the byte it stopped at are logged.
         """
-        yield drop_line(indent, self.spec.public_name, reason)
-        if with_violations:
-            yield '#ifdef PB_VALIDATE_DEBUG\n'
-            yield '%s{\n' % indent
-            yield '%s    pb_size_t pbv_vi;\n' % indent
-            yield '%s    for (pbv_vi = 0; pbv_vi < violations->count; pbv_vi++) {\n' % indent
-            yield ('%s        PB_VALIDATE_FILTER_RULE_CTX(ctx, "%s", '
-                   'violations->violations[pbv_vi].field_path, '
-                   'violations->violations[pbv_vi].constraint_id, '
-                   'violations->violations[pbv_vi].message);\n') % (indent, reason)
-            yield '%s    }\n' % indent
-            yield '%s}\n' % indent
-            yield '#endif\n'
-        yield '%sreturn %s;\n' % (indent, RET_REJECT)
+        for line in reject_lines(indent, self.spec.public_name, reason, recheck, decoded):
+            yield line
 
     def source_lines(self):
         spec = self.spec
@@ -133,31 +155,23 @@ class FilterEmitter(object):
 
         yield '%s\n' % spec.core_signature
         yield '{\n'
-        yield '#ifdef PB_VALIDATE_DEBUG\n'
-        yield '    pb_violations_t violations_buffer;\n'
-        yield '    pb_violations_t *violations = &violations_buffer;\n'
-        yield '#else\n'
-        yield '    /* Release builds only need pass/fail: no violations buffer to fill. */\n'
-        yield '    pb_violations_t *violations = NULL;\n'
-        yield '#endif\n'
         yield '    pb_istream_t stream = pb_istream_from_buffer(packet, packet_size);\n'
         for line in self._decode_buffer('    ', spec.entry.ctype, 'envelope'):
             yield line
         yield '    (void)ctx;\n'
         yield '\n'
-        yield '#ifdef PB_VALIDATE_DEBUG\n'
-        yield '    pb_violations_init(violations);\n'
-        yield '#endif\n'
         yield '    if (!pb_decode(&stream, &%s, &envelope)) {\n' % spec.entry.msgdesc
-        for line in self._reject_lines('        ', 'failed to decode %s' % spec.entry.fqn):
+        for line in self._reject_lines('        ', 'failed to decode %s' % spec.entry.fqn,
+                                       decoded=('stream', 'packet_size')):
             yield line
         yield '    }\n'
         yield '\n'
 
         if spec.entry.validator_func:
             yield '    /* Validate the entrypoint before looking at its payload. */\n'
-            yield '    if (!%s(&envelope, violations)) {\n' % spec.entry.validator_func
-            for line in self._reject_lines('        ', 'entrypoint validation failed', with_violations=True):
+            yield '    if (!%s(&envelope, NULL)) {\n' % spec.entry.validator_func
+            for line in self._reject_lines('        ', 'entrypoint validation failed',
+                                           recheck=(spec.entry.validator_func, '&envelope')):
                 yield line
             yield '    }\n'
             yield '\n'
@@ -206,8 +220,6 @@ class FilterEmitter(object):
         yield '#endif\n'
 
     def _single_dispatch(self):
-        if not self.spec.entry.validator_func:
-            yield '    (void)violations;\n'
         yield '    return %s;\n' % RET_ALLOW
 
     def _oneof_dispatch(self):
@@ -217,10 +229,10 @@ class FilterEmitter(object):
             yield '        case %s: /* %s */\n' % (route.case_label, route.comment)
             if route.kind == Route.ONEOF_MESSAGE and route.target.validator_func and \
                     not spec.entry.validator_func:
-                yield '            if (!%s(&%s, violations)) {\n' % (
+                yield '            if (!%s(&%s, NULL)) {\n' % (
                     route.target.validator_func, route.access)
                 for line in self._reject_lines('                ', '%s validation failed' % route.comment,
-                                                with_violations=True):
+                                               recheck=(route.target.validator_func, '&' + route.access)):
                     yield line
                 yield '            }\n'
             yield '            return %s;\n' % RET_ALLOW
@@ -270,13 +282,14 @@ class FilterEmitter(object):
             yield '                        %s.value.bytes, %s.value.size);\n' % (access, access)
             yield '\n'
             yield '                    if (!pb_decode(&payload_stream, &%s, &payload)) {\n' % target.msgdesc
-            for line in self._reject_lines('                        ', 'failed to decode payload for %s' % route.type_url):
+            for line in self._reject_lines('                        ', 'failed to decode payload for %s' % route.type_url,
+                                           decoded=('payload_stream', '%s.value.size' % access)):
                 yield line
             yield '                    }\n'
             if target.validator_func:
-                yield '                    if (!%s(&payload, violations)) {\n' % target.validator_func
+                yield '                    if (!%s(&payload, NULL)) {\n' % target.validator_func
                 for line in self._reject_lines('                        ', '%s payload validation failed' % route.type_url,
-                                                with_violations=True):
+                                               recheck=(target.validator_func, '&payload')):
                     yield line
                 yield '                    }\n'
             yield '                    return %s;\n' % RET_ALLOW
@@ -512,36 +525,18 @@ class ProtocolFilterEmitter(object):
     def _decode_and_validate(self, fqn, msg, target):
         """pb_decode `value` into `target` (a pointer expression), then run the validator."""
         reason = '%s validation failed' % fqn
-        # Debug builds collect the violated rules and log each one after the drop line.
-        yield '#ifdef PB_VALIDATE_DEBUG\n'
-        yield '    pb_violations_t violations;\n'
-        yield '#endif\n'
         yield '    pb_istream_t stream = pb_istream_from_buffer(value, value_size);\n\n'
         yield '    if (!pb_decode(&stream, %s_fields, %s)) {\n' % (self.ctype(msg), target)
-        for line in self._reject('        ', 'cannot decode %s' % fqn):
+        for line in reject_lines('        ', self.public_name, 'cannot decode %s' % fqn,
+                                 decoded=('stream', 'value_size')):
             yield line
         yield '    }\n'
-        yield '#ifdef PB_VALIDATE_DEBUG\n'
-        yield '    pb_violations_init(&violations);\n'
-        yield '    if (!%s(%s, &violations)) {\n' % (validator_func_name(msg), target)
-        yield drop_line('        ', self.public_name, reason)
-        yield '        {\n'
-        yield '            pb_size_t i;\n'
-        yield '            for (i = 0; i < violations.count; i++) {\n'
-        yield ('                PB_VALIDATE_FILTER_RULE_CTX(ctx, "%s", violations.violations[i].field_path,\n'
-               '                                            violations.violations[i].constraint_id,\n'
-               '                                            violations.violations[i].message);\n'
-               % reason.replace('"', "'"))
-        yield '            }\n'
-        yield '        }\n'
-        yield '        return %s;\n' % RET_REJECT
-        yield '    }\n'
-        yield '#else\n'
+        # The fast pass: pass/fail only. A dropped packet is validated again to say why.
         yield '    if (!%s(%s, NULL)) {\n' % (validator_func_name(msg), target)
-        for line in self._reject('        ', reason):
+        for line in reject_lines('        ', self.public_name, reason,
+                                 recheck=(validator_func_name(msg), target)):
             yield line
         yield '    }\n'
-        yield '#endif\n'
 
     def _check_function(self, fqn, msg, check, holds_any):
         """The check function of one message (see the comment above them in the C)."""

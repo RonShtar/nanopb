@@ -1072,8 +1072,9 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(status, 0, err)
         plain_dir = os.path.join(plain_out, 'plain')
         with open(os.path.join(plain_dir, 'plain.pb.c')) as handle:
-            # The filter calls the _CTX hook; its default calls PB_VALIDATE_FILTER_RULE below.
-            self.assertIn('PB_VALIDATE_FILTER_RULE_CTX(ctx, ', handle.read())
+            # On a drop the filter calls pb_validate_filter_report (pb_validate.h): its _CTX hook
+            # calls PB_VALIDATE_FILTER_RULE below.
+            self.assertIn('pb_validate_filter_report(ctx, ', handle.read())
         with open(logger, 'a') as handle:
             handle.write('#define PB_VALIDATE_FILTER_RULE(reason, path, rule, message) my_log(path)\n')
         self.compile_each(cc, ['-std=c99', '-Wall', '-Werror', '-DPB_VALIDATE_DEBUG', '-include', logger,
@@ -1201,7 +1202,11 @@ class BackendTests(unittest.TestCase):
                     # debug builds only: the root-message filter and the protocol filter's checks.
                     rules = [line for line in run.stdout.splitlines() if rule_ids[unit] in line]
                     if not extra:
+                        # Release: the field and the line of the failed check, no rule id or text.
                         self.assertEqual(rules, [], run.stdout)
+                        where = [line for line in run.stdout.splitlines() if '_validate.c:' in line]
+                        self.assertEqual(len(where), 2, run.stdout)
+                        self.assertIn('level' if unit == 'plain' else 'body', where[0])
                         continue
                     self.assertEqual(len(rules), 2, run.stdout)
                     # Both filters run as arguments of one printf: C leaves their order open (gcc

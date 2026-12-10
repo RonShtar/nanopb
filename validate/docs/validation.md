@@ -467,15 +467,21 @@ Both a printf-style and a one-argument logger work:
 
 Define `PB_VALIDATE_FILTER_DROP` yourself to count drops or use another format, or
 `PB_VALIDATE_FILTER_DROP_CTX(ctx, filter_name, reason)` to do the same with `ctx`.
-With `PB_VALIDATE_DEBUG`, the filter also logs each violated rule after the drop
-line through `PB_VALIDATE_FILTER_RULE_CTX(ctx, reason, field_path, rule_id, message)`.
+The filter also logs each violated rule after the drop line (whenever
+`PB_VALIDATE_FILTER_LOG_CTX` is defined, and in `PB_VALIDATE_DEBUG` builds) through
+`PB_VALIDATE_FILTER_RULE_CTX(ctx, reason, field_path, rule_id, message)`: in release
+builds only the field path and the line of the failed check
+(`"<reason>: inner.level (radio_validate.c:20)"`), in debug builds also the rule id and
+the values (`"<reason>: inner.level uint32.lte: Value must be <= 10 (got 50)
+(radio_validate.c:20)"`); see [generated-c.md](generated-c.md#log-drops).
 With `PB_VALIDATE_FILTER_LOG_CTX` defined, that hands `PB_VALIDATE_FILTER_LOG_CTX` the
 same `ctx` and ONE string per rule, `"<reason>: <field_path> <rule_id>: <message>\n"`,
 joined at run time in a stack buffer of `PB_VALIDATE_RULE_LINE_LENGTH` bytes (default:
 path + message lengths + 96; a longer line is cut), so `filter_error(ctx, errorstring)`
 gets the drop line and every rule line (from the root-message filter and from every
-message check of a protocol filter, nested Anys included; a debug build keeps one
-`pb_violations_t` on the stack per check). Without it, `ctx` is dropped and
+message check of a protocol filter, nested Anys included; the dropped packet's check
+keeps one `pb_violations_t` on the stack while it logs, or a static one with
+`PB_VALIDATE_FILTER_STATIC_BUFFERS`). Without it, `ctx` is dropped and
 `PB_VALIDATE_FILTER_RULE(reason, field_path, rule_id, message)` is called; its
 default formats printf-style through `PB_VALIDATE_FILTER_LOG`, so with a
 one-argument logger define it as well, e.g.
@@ -702,14 +708,15 @@ declared `_validate.h`/`_validate.c` outputs.
 Validation errors include:
 - `field_path`: Dotted path to the field (e.g., "user.email"). An owned copy
   made at the moment the violation is recorded, so it stays valid for as long
-  as the `pb_violations_t` you passed in does -- note that nested-message
-  validation is a separate call with its own path tracking, so a violation
-  inside a submessage reports its path relative to that submessage (e.g.
-  `"email"`, not `"user.email"`)
+  as the `pb_violations_t` you passed in does. A violation inside a submessage
+  has the full path from the message you validated (`"user.email"`,
+  `"items[1].level"`)
 - `constraint_id`: Type of constraint violated (e.g., "string.min_len")
 - `message`: Human-readable error description. A static string literal by
   default; under `PB_VALIDATE_DEBUG`, numeric and string-length rules
   interpolate the actual/expected values (see [Debug Mode](#debug-mode))
+- `where`: the generated file and line of the check that failed
+  (`"radio_validate.c:20"`, a string literal; `NULL` with `-DPB_VALIDATE_NO_LOCATION`)
 
 Example violations:
 ```
@@ -720,5 +727,5 @@ items[2]: string.max_len - String exceeds maximum length of 50
 
 Under `PB_VALIDATE_DEBUG`, the last one instead reads something like:
 ```
-items[2]: string.max_len - String too long (got 62, expected 50)
+items[2]: string.max_len - String length must be <= 50 (got 62)
 ```

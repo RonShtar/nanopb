@@ -69,14 +69,35 @@ logger works too:
 #define PB_VALIDATE_FILTER_LOG(line) my_log(line)
 ```
 
-`PB_VALIDATE_DEBUG` builds also log each violated rule through
+Debug builds (`PB_VALIDATE_DEBUG`) also log each violated rule through
 `PB_VALIDATE_FILTER_RULE(reason, path, rule_id, message)`.
 
 **With the `ctx` you pass to `fleet_udp(ctx, ...)`.** Define
 `PB_VALIDATE_FILTER_LOG_CTX` instead. Every drop then calls it with that `ctx` and one
-string. In `PB_VALIDATE_DEBUG` builds every violated rule calls it too, one string per
-rule: `"<reason>: <field> <rule id>: <message>"`. `pb_filter_macros.h` (`PB_LOG_*`,
-`PB_ERROR_*`, `PB_CHECK_*`) uses it as well when there is no `filter.h`.
+string, and every violated rule calls it too, one string per rule, in release and in
+debug builds. `pb_filter_macros.h` (`PB_LOG_*`, `PB_ERROR_*`, `PB_CHECK_*`) uses it as
+well when there is no `filter.h`.
+
+**What the log says.** Every drop line ends with the generated file and line that
+dropped the packet. After it, the filter says why, one line per violated rule (in a
+release build it validates the dropped packet a second time, with a violations buffer;
+accepted packets cost nothing extra):
+
+| Build | Lines for one dropped packet |
+|---|---|
+| release | `radio: drop: radio.Ping validation failed (radio.pb.c:93)`<br>`radio.Ping validation failed: inner.level (radio_validate.c:20)` |
+| `PB_VALIDATE_DEBUG` | `radio: drop: radio.Ping validation failed (radio.pb.c:93)`<br>`radio.Ping validation failed: inner.level uint32.lte: Value must be <= 10 (got 50) (radio_validate.c:20)` |
+
+So a release build names the field (full path, `items[1].level` for an item of a
+repeated field) and the exact line of the failed check, without the description; a
+debug build adds the rule id and the values. When `pb_decode` fails, the second line is
+`cannot decode radio.Ping: byte 4 of 24`, and in debug builds also nanopb's reason
+(`pb_decode: string overflow`; it needs a build without `PB_NO_ERRMSG`).
+
+The reasons are on whenever `PB_VALIDATE_FILTER_LOG_CTX` is defined and in every
+`PB_VALIDATE_DEBUG` build; `-DPB_VALIDATE_FILTER_NO_REASONS` keeps only the drop line,
+`-DPB_VALIDATE_NO_LOCATION` drops the `(file:line)` parts. The string your logger gets
+lives only during the call: copy it if the logger keeps it for later (a log queue).
 
 The natural place for it is your `--c-include` header, which every generated `.c`
 includes first:
@@ -110,7 +131,7 @@ The filter is named after the protocol folder: `<protocol>_udp` / `<protocol>_tc
 | your own header first in the `.c` files (optional) | `--c-include filter_source_include.h` | `#include "filter_source_include.h"` at the top of every generated `.c`, before the `#ifdef` |
 | your own header first in the `.h` files (optional) | `--h-include project_types.h` | `#include "project_types.h"` at the top of every generated `.h` |
 | compile only when enabled | `--compile-if CONFIG_COMPILE_FILTER` | `#ifdef CONFIG_COMPILE_FILTER ... #endif /* CONFIG_COMPILE_FILTER */` around the rest of each generated `.c`; without the define the `.c` files compile to nothing. The `.h` files are not wrapped: their types and prototypes are always visible |
-| optimized filters in a `-O0` build | `--optimize O2` | `#pragma GCC optimize ("O2")` in every generated `.c` |
+| optimized filters in a `-O0` release build | `--optimize O2` | `#pragma GCC optimize ("O2")` in every generated `.c`, skipped in `PB_VALIDATE_DEBUG` builds (they keep your debug flags, e.g. `-O0 -g3`) |
 
 Together:
 
