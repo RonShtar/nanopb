@@ -57,13 +57,16 @@ int main(void)
     t.pick.code = 4;
     EXPECT(!pb_validate_Tree(&t, NULL), "oneof scalar violation fails without a buffer");
 
-    /* With a buffer the result and the reported path are unchanged. */
+    /* With a buffer the result is unchanged, and the path is the full one from Tree. */
     reset(&t);
     t.leaves[1].n = -1;
     pb_violations_init(&violations);
     EXPECT(!pb_validate_Tree(&t, &violations), "same violation fails with a buffer");
-    EXPECT(violations.count >= 1 && strcmp(violations.violations[0].field_path, "n") == 0,
-           "nested validator reports its own field path");
+    EXPECT(violations.count >= 1 && strcmp(violations.violations[0].field_path, "leaves[1].n") == 0,
+           "nested violation reports the full path from the validated message");
+    EXPECT(violations.count >= 1 && violations.violations[0].where != NULL &&
+               strstr(violations.violations[0].where, "_validate.c:") != NULL,
+           "violation records the line of its check");
 
     printf("%s\n", failures ? "FAILED" : "ALL PASSED");
     return failures ? 1 : 0;

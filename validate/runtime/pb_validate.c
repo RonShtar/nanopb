@@ -23,6 +23,14 @@ static void copy_string(char *dst, size_t size, const char *src)
     dst[n] = '\0';
 }
 
+/* src (may be NULL) after the string in dst[size], cut to size - 1 characters in all. */
+static void append_string(char *dst, size_t size, const char *src)
+{
+    size_t n = strlen(dst);
+    if (n < size)
+        copy_string(dst + n, size - n, src);
+}
+
 /* Initialize a violations structure */
 void pb_violations_init(pb_violations_t *violations)
 {
@@ -59,6 +67,7 @@ bool pb_violations_add(pb_violations_t *violations,
     copy_string(v->field_path, sizeof(v->field_path), field_path);
 
     v->constraint_id = constraint_id;
+    v->where = NULL;
 
 #ifdef PB_VALIDATE_DEBUG
     copy_string(v->message, sizeof(v->message), message);
@@ -87,7 +96,7 @@ static void pb_validate_context_format_path(const pb_validate_context_t *ctx, ch
     if (!ctx)
         return;
 
-    for (i = 0; i < ctx->path_depth && pos < out_size; i++)
+    for (i = 0; i < ctx->path_depth && i < PB_VALIDATE_MAX_PATH_DEPTH && pos < out_size; i++)
     {
         const pb_validate_path_seg_t *seg = &ctx->path_stack[i];
         int n;
@@ -111,6 +120,29 @@ static void pb_validate_context_format_path(const pb_validate_context_t *ctx, ch
             break;
         }
     }
+    if (ctx->path_depth > PB_VALIDATE_MAX_PATH_DEPTH)
+        append_string(out, out_size, "[...]");
+}
+
+/* "<prefix>" + "." + path (no "." before "[2]" or an empty path), cut to size - 1. */
+void pb_validate_context_prefix(pb_validate_context_t *ctx, pb_size_t first)
+{
+    char prefix[PB_VALIDATE_MAX_PATH_LENGTH];
+    char joined[PB_VALIDATE_MAX_PATH_LENGTH];
+    pb_size_t i;
+
+    if (!ctx || !ctx->violations || ctx->path_depth == 0)
+        return;
+    pb_validate_context_format_path(ctx, prefix, sizeof(prefix));
+    for (i = first; i < ctx->violations->count; i++)
+    {
+        char *path = ctx->violations->violations[i].field_path;
+        copy_string(joined, sizeof(joined), prefix);
+        if (path[0] != '\0' && path[0] != '[')
+            append_string(joined, sizeof(joined), ".");
+        append_string(joined, sizeof(joined), path);
+        copy_string(path, sizeof(ctx->violations->violations[i].field_path), joined);
+    }
 }
 
 /* Push a field name segment onto the path stack (O(1), no string work). */
@@ -120,11 +152,14 @@ bool pb_validate_context_push_field(pb_validate_context_t *ctx, const char *fiel
         return false;
     if (!ctx->violations)
         return true; /* no paths to report: nothing to track */
-    if (ctx->path_depth >= PB_VALIDATE_MAX_PATH_DEPTH)
-        return false;
-
-    ctx->path_stack[ctx->path_depth].field_name = field_name;
-    ctx->path_stack[ctx->path_depth].index = 0;
+    /* Deeper than PB_VALIDATE_MAX_PATH_DEPTH: counted, not stored; the path then
+     * ends in "..." (never a failed check without a violation, never a pop of the
+     * wrong segment). */
+    if (ctx->path_depth < PB_VALIDATE_MAX_PATH_DEPTH)
+    {
+        ctx->path_stack[ctx->path_depth].field_name = field_name;
+        ctx->path_stack[ctx->path_depth].index = 0;
+    }
     ctx->path_depth++;
 
     return true;
@@ -144,11 +179,11 @@ bool pb_validate_context_push_index(pb_validate_context_t *ctx, pb_size_t index)
         return false;
     if (!ctx->violations)
         return true;
-    if (ctx->path_depth >= PB_VALIDATE_MAX_PATH_DEPTH)
-        return false;
-
-    ctx->path_stack[ctx->path_depth].field_name = NULL;
-    ctx->path_stack[ctx->path_depth].index = index;
+    if (ctx->path_depth < PB_VALIDATE_MAX_PATH_DEPTH)
+    {
+        ctx->path_stack[ctx->path_depth].field_name = NULL;
+        ctx->path_stack[ctx->path_depth].index = index;
+    }
     ctx->path_depth++;
 
     return true;
@@ -166,6 +201,12 @@ void pb_validate_context_pop_index(pb_validate_context_t *ctx)
  * never pays the (failure-path-only) cost of materializing a path. */
 void pb_violations_record(pb_validate_context_t *ctx, const char *constraint_id, const char *message)
 {
+    pb_violations_record_at(ctx, constraint_id, message, NULL);
+}
+
+void pb_violations_record_at(pb_validate_context_t *ctx, const char *constraint_id, const char *message,
+                             const char *where)
+{
     char path[PB_VALIDATE_MAX_PATH_LENGTH];
 
     if (!ctx)
@@ -181,7 +222,8 @@ void pb_violations_record(pb_validate_context_t *ctx, const char *constraint_id,
     }
 
     pb_validate_context_format_path(ctx, path, sizeof(path));
-    pb_violations_add(ctx->violations, path, constraint_id, message);
+    if (pb_violations_add(ctx->violations, path, constraint_id, message))
+        ctx->violations->violations[ctx->violations->count - 1].where = where;
 }
 
 #ifdef PB_VALIDATE_DEBUG
@@ -190,8 +232,9 @@ void pb_violations_record(pb_validate_context_t *ctx, const char *constraint_id,
  * covering every numeric rule type; this trades exact int64/uint64
  * precision at extreme magnitudes for a much smaller surface, which is
  * an acceptable tradeoff for a human-readable debug message. */
-void pb_violations_record_numeric(pb_validate_context_t *ctx, const char *constraint_id,
-                                   const char *base_message, double actual, double expected)
+void PB_VALIDATE_ABI(pb_violations_record_numeric_at)(pb_validate_context_t *ctx, const char *constraint_id,
+                                                      const char *base_message, double actual, double expected,
+                                                      const char *where)
 {
     char buf[PB_VALIDATE_MAX_MESSAGE_LENGTH];
     if (ctx && !ctx->violations)
@@ -199,8 +242,8 @@ void pb_violations_record_numeric(pb_validate_context_t *ctx, const char *constr
         ctx->failed = true; /* nothing to format the message for */
         return;
     }
-    snprintf(buf, sizeof(buf), "%s (got %g, expected %g)", base_message, actual, expected);
-    pb_violations_record(ctx, constraint_id, buf);
+    snprintf(buf, sizeof(buf), "%s %g (got %g)", base_message, expected, actual);
+    pb_violations_record_at(ctx, constraint_id, buf, where);
 }
 #endif
 

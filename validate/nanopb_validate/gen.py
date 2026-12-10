@@ -269,8 +269,9 @@ def optimize_lines(level):
     level = level.strip().lstrip('-')
     if not OPTIMIZE_RE.match(level):
         raise BackendError('--optimize %s: give a GCC level such as O2, O3, Os' % level)
-    return ('/* --optimize %s: GCC compiles this file at -%s, whatever the build flags. */\n'
-            '#if defined(__GNUC__) && !defined(__clang__)\n'
+    return ('/* --optimize %s: GCC compiles this file at -%s in release builds, whatever the build\n'
+            ' * flags; PB_VALIDATE_DEBUG builds keep the build\'s own flags (e.g. -O0 -g3). */\n'
+            '#if defined(__GNUC__) && !defined(__clang__) && !defined(PB_VALIDATE_DEBUG)\n'
             '#pragma GCC optimize ("%s")\n'
             '#endif\n' % (level, level, level))
 
