@@ -15,6 +15,7 @@ start to finish. For every option and file format, see the reference,
 - [Troubleshooting](#troubleshooting)
 - [Testing the tools](#testing-the-tools)
 
+<a name="what-the-tools-do"></a>
 ## What the tools do
 
 The tools are two Lua plugins for Wireshark, plus a Python backend that uses
@@ -73,6 +74,7 @@ message, matching its `<folder>_udp`. A folder with several
 unrelated root messages and no `Any` can't tell them apart from the bytes: map
 each port to its message with the port map.
 
+<a name="installation"></a>
 ## Installation
 
 ### 1. Check the requirements
@@ -150,6 +152,7 @@ To check that it worked:
 - **To uninstall:** close Wireshark and delete `nanopb_studio.lua`,
   `nanopb_any_dissector.lua` and the `nanopb/` folder from the plugins folder.
 
+<a name="first-run-step-by-step"></a>
 ## First run, step by step
 
 The repository ships an example protos directory,
@@ -281,6 +284,7 @@ the dissector and makes it the input of Generate C and Generate test packets; **
 then reloads the Lua plugins. The same from a terminal:
 `python -m nanopb_validate wireshark buf-append PROJECT [--out DIR] [--backup] [--replace] [--no-sizes]`.
 
+<a name="using-the-generated-c-code"></a>
 ## Using the generated C code
 
 Add the four files to a project that already has the nanopb runtime on its
@@ -342,6 +346,7 @@ Generate C says so in its summary. Define it for every file, nanopb's
 only for the generated files breaks decoding at run time. The other fix is
 smaller `max_size` / `max_count` in the `.options` file.
 
+<a name="everyday-tasks"></a>
 ## Everyday tasks
 
 | I want to... | Do this |
@@ -354,6 +359,7 @@ smaller `max_size` / `max_count` in the `.options` file.
 | find packets of one message | display filter on its fields, e.g. `nanopb.fleet.envelope.Envelope.version` |
 | run without the GUI | `python -m nanopb_validate gen P --out O`, `packets`, `check`; see the [README](../README.md) |
 
+<a name="updating-nanopb"></a>
 ## Updating nanopb
 
 The tools are kept apart from the nanopb library and from the validation
@@ -381,6 +387,7 @@ The places most likely to need attention after a big upstream change are:
 If the generated file names or the `.options` format change, the tests show it
 right away.
 
+<a name="troubleshooting"></a>
 ## Troubleshooting
 
 | Symptom | Cause and fix |
@@ -398,6 +405,7 @@ right away.
 | Wireshark is busy while generating | Generation runs in Python while Wireshark waits, about a second per protocol. Units are generated in parallel. |
 | Ports differ between machines or test setups | Set the environment variable `NANOPB_WS_PORTS` to another port map file (same format as `nanopb/ports.luadata`) before starting Wireshark or tshark; it replaces the installed one. |
 
+<a name="testing-the-tools"></a>
 ## Testing the tools
 
 The tests live in `validate/tests/py`:

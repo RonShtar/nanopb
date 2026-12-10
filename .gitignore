@@ -44,8 +44,6 @@ __pycache__/
 desktop.ini
 Thumbs.db
 nul
-# Claude Code tooling (local only)
-.claude/
 nanopb_*_out/
 # Python virtualenvs, any name starting with venv or .venv (venv, .venv, venv311, ...)
 venv*/

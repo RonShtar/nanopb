@@ -155,11 +155,22 @@ static int fleet_check_cmd_SetMode(void *ctx, const pb_byte_t *value, size_t val
     pb_istream_t stream = pb_istream_from_buffer(value, value_size);
 
     if (!pb_decode(&stream, fleet_cmd_SetMode_fields, &msg)) {
-        PB_VALIDATE_FILTER_DROP_CTX(ctx, "fleet", "cannot decode fleet.cmd.SetMode");
+        PB_VALIDATE_FILTER_DROP_CTX(ctx, "fleet", "[decode] cannot decode fleet.cmd.SetMode");
+#ifdef PB_VALIDATE_FILTER_REASONS
+        pb_validate_filter_decode_error(ctx, "[decode] cannot decode fleet.cmd.SetMode", &stream, value_size);
+#endif
         return -1;
     }
-    if (!fleet_validate_cmd_SetMode(&msg, NULL)) {
-        PB_VALIDATE_FILTER_DROP_CTX(ctx, "fleet", "fleet.cmd.SetMode validation failed");
+    if (!fleet_validate_cmd_SetMode(&msg, NULL)) {      /* the fast pass: pass/fail only */
+        PB_VALIDATE_FILTER_DROP_CTX(ctx, "fleet", "[validation] fleet.cmd.SetMode validation failed");
+#ifdef PB_VALIDATE_FILTER_REASONS
+        {   /* dropped: validate again with a buffer, to log which field and line */
+            pb_violations_t violations;
+            pb_violations_init(&violations);
+            (void)fleet_validate_cmd_SetMode(&msg, &violations);
+            pb_validate_filter_report(ctx, "[validation] fleet.cmd.SetMode validation failed", &violations);
+        }
+#endif
         return -1;
     }
     (void)ctx;

@@ -15,6 +15,7 @@ Nanopb validation provides declarative constraints for Protocol Buffer messages 
 - [Performance Considerations](#performance-considerations)
 - [Error Messages](#error-messages)
 
+<a name="overview"></a>
 ## Overview
 
 The validation feature allows you to:
@@ -23,6 +24,7 @@ The validation feature allows you to:
 - Validate messages before encoding or after decoding
 - Get detailed violation reports without dynamic memory allocation
 
+<a name="enabling-validation"></a>
 ## Enabling Validation
 
 One command generates the messages and their validators:
@@ -59,6 +61,7 @@ their headers can be included in one file. Wire format and `type_url`s do not ch
 With several protocols in one run and `--with-runtime`, the runtime is copied
 once to `<out>/common/` (add `-I <out>/common`, compile it once).
 
+<a name="with-protoc-directly"></a>
 ### With protoc directly
 
 `gen` runs protoc with two plugins: nanopb's, then
@@ -96,6 +99,7 @@ view of the file in order to see the same mangled type names.
 > same is true for a handful of field-level options; see
 > [Unimplemented Options](#unimplemented-options).
 
+<a name="field-level-constraints"></a>
 ## Field-Level Constraints
 
 ### Numeric Constraints
@@ -237,6 +241,7 @@ and the Wireshark dissector use the same meaning.
 `validate.proto` but not yet enforced -- see
 [Unimplemented Options](#unimplemented-options).
 
+<a name="message-level-constraints"></a>
 ## Message-Level Constraints
 
 **Not yet enforced.** `requires`, `mutex`, and `at_least` are fully declared
@@ -290,6 +295,7 @@ message Contact {
 }
 ```
 
+<a name="using-generated-validation-code"></a>
 ## Using Generated Validation Code
 
 ### Basic Validation
@@ -339,6 +345,7 @@ if (!pb_validate_decode(&stream, MyMessage, &msg)) {
 }
 ```
 
+<a name="configuration-options"></a>
 ## Configuration Options
 
 ### Compile-Time Settings
@@ -367,6 +374,7 @@ only answers pass/fail, skips all path bookkeeping and is noticeably faster.
 The generated packet filters do this unless `PB_VALIDATE_DEBUG` is defined.
 See [Validation performance](performance.md) for measurements.
 
+<a name="debug-mode"></a>
 ### Debug Mode
 
 `PB_VALIDATE_DEBUG` is a single compile-time switch between two behaviors.
@@ -382,8 +390,9 @@ build-time decision, not a generation-time one.
 |---|---|---|
 | Violations per call | Stops at the first one, per `PB_VALIDATE_EARLY_EXIT` (ignored when set to 0, but the default is to stop) | Always collects every violation on the message, regardless of `PB_VALIDATE_EARLY_EXIT` |
 | `field_path` | Materialized only when a violation is about to be recorded; no string work on the passing path | Same |
-| `message` | Static string literal (zero-copy `const char *`) | Owned buffer; numeric and string-length rules interpolate the actual/expected value, e.g. `"Value constraint failed (got 200, expected 150)"` |
-| Packet filters (`<name>_filter_udp`/`_tcp`) | Reject with `-1` and report the drop: `PB_VALIDATE_FILTER_DROP_CTX(ctx, filter, reason)` | Same, and also log every violated rule through `PB_VALIDATE_FILTER_LOG` |
+| `message` | Static string literal (zero-copy `const char *`) | Owned buffer; numeric and string-length rules interpolate the limit and the actual value, e.g. `"Value must be <= 150 (got 200)"` |
+| `where` | The generated file and line of the failed check, e.g. `"radio_validate.c:20"` | Same |
+| Packet filters (`<name>_udp`/`_tcp`) | Reject with `-1`, report the drop (`[decode]` or `[validation]`, with its file and line) and, with `PB_VALIDATE_FILTER_LOG_CTX`, each violated field with the line of its check | Same, and each rule line also has the rule id and the values; decode failures add nanopb's error |
 
 Turning `PB_VALIDATE_DEBUG` on grows `sizeof(pb_violations_t)`, since each
 violation gets its own owned `field_path`/`message` buffers instead of a
@@ -421,6 +430,7 @@ Passed via `--nanopb-validate_opt=` (or before the `:` in
   `pkg_Msg_filter_udp` for an entrypoint. `gen PROTOS_DIR` always passes it:
   `<protocol folder>_udp`.
 
+<a name="calling-a-filter-and-drop-logs"></a>
 #### Calling a filter, and drop logs
 
 ```c
@@ -441,13 +451,14 @@ void filter_error(void *ctx, const char *msg);                     /* yours */
 #define PB_VALIDATE_FILTER_LOG_CTX(ctx, msg) filter_error((ctx), (msg))
 ```
 
-Every drop then calls `filter_error(ctx, "<filter>: drop: <reason>\n")` with the `ctx`
+Every drop then calls `filter_error(ctx, "<filter>: drop: [<class>] <reason> (<file>:<line>)\n")`
+(class `decode` or `validation`, see [generated-c.md](generated-c.md#log-drops)) with the `ctx`
 of that call, from every function of the filter (also inside nested `Any`s). It must
 be defined where the generated `<protocol>.pb.c` is compiled: put it in a header and
-generate with `--first-include that_header.h`, or pass it with `-D` / `-include`.
+generate with `--c-include that_header.h`, or pass it with `-D` / `-include`.
 
 **Without ctx.** If `PB_VALIDATE_FILTER_LOG_CTX` is not defined, the drop goes to
-`PB_VALIDATE_FILTER_DROP(filter_name, reason)` and `ctx` is not used. That passes one string, `"<filter>: drop: <reason>\n"` (joined at
+`PB_VALIDATE_FILTER_DROP(filter_name, reason)` and `ctx` is not used. That passes one string, `"<filter>: drop: [<class>] <reason> (<file>:<line>)\n"` (joined at
 compile time), to `PB_VALIDATE_FILTER_LOG`, which is a no-op until you define it.
 Both a printf-style and a one-argument logger work:
 
@@ -458,15 +469,21 @@ Both a printf-style and a one-argument logger work:
 
 Define `PB_VALIDATE_FILTER_DROP` yourself to count drops or use another format, or
 `PB_VALIDATE_FILTER_DROP_CTX(ctx, filter_name, reason)` to do the same with `ctx`.
-With `PB_VALIDATE_DEBUG`, the filter also logs each violated rule after the drop
-line through `PB_VALIDATE_FILTER_RULE_CTX(ctx, reason, field_path, rule_id, message)`.
+The filter also logs each violated rule after the drop line (whenever
+`PB_VALIDATE_FILTER_LOG_CTX` is defined, and in `PB_VALIDATE_DEBUG` builds) through
+`PB_VALIDATE_FILTER_RULE_CTX(ctx, reason, field_path, rule_id, message)`: in release
+builds only the field path and the line of the failed check
+(`"<reason>: inner.level (radio_validate.c:20)"`), in debug builds also the rule id and
+the values (`"<reason>: inner.level uint32.lte: Value must be <= 10 (got 50)
+(radio_validate.c:20)"`); see [generated-c.md](generated-c.md#log-drops).
 With `PB_VALIDATE_FILTER_LOG_CTX` defined, that hands `PB_VALIDATE_FILTER_LOG_CTX` the
 same `ctx` and ONE string per rule, `"<reason>: <field_path> <rule_id>: <message>\n"`,
 joined at run time in a stack buffer of `PB_VALIDATE_RULE_LINE_LENGTH` bytes (default:
 path + message lengths + 96; a longer line is cut), so `filter_error(ctx, errorstring)`
 gets the drop line and every rule line (from the root-message filter and from every
-message check of a protocol filter, nested Anys included; a debug build keeps one
-`pb_violations_t` on the stack per check). Without it, `ctx` is dropped and
+message check of a protocol filter, nested Anys included; the dropped packet's check
+keeps one `pb_violations_t` on the stack while it logs, or a static one with
+`PB_VALIDATE_FILTER_STATIC_BUFFERS`). Without it, `ctx` is dropped and
 `PB_VALIDATE_FILTER_RULE(reason, field_path, rule_id, message)` is called; its
 default formats printf-style through `PB_VALIDATE_FILTER_LOG`, so with a
 one-argument logger define it as well, e.g.
@@ -476,6 +493,7 @@ The runtime defines `PB_VALIDATE_RUNTIME_VERSION`; generated code stops with an
 `#error` when `pb_validate.h` is older than the generator (copy `pb_validate.c/.h`
 from the same checkout).
 
+<a name="protocol-filter"></a>
 #### Protocol filter
 
 With `--protocol-filter=NAME` the plugin also writes `NAME_filter.h` /
@@ -605,6 +623,7 @@ Apply `--filter` only to the invocation that compiles the `.proto` defining the
 entrypoint. If the named message is not in the descriptors the plugin was
 given, generation fails rather than silently producing no filter.
 
+<a name="limitations"></a>
 ## Limitations
 
 1. **No Regex Support**: Pattern matching is limited to simple string operations (contains, prefix, suffix)
@@ -615,6 +634,7 @@ given, generation fails rather than silently producing no filter.
 3. **No Heap Usage**: All validation data structures are statically allocated
 4. **Proto3 Only**: Currently only supports proto3 syntax
 
+<a name="unimplemented-options"></a>
 ### Unimplemented Options
 
 These options are declared in `validate.proto`, parsed, and (for the
@@ -634,6 +654,7 @@ message/field and option, not a silently-ignored no-op:
 Remove the option from the `.proto` (or wait for the option to gain support)
 if generation fails citing one of these.
 
+<a name="integration-with-build-systems"></a>
 ## Integration with Build Systems
 
 ### Make
@@ -661,6 +682,7 @@ single `proto_common.compile()` action and one plugin, so running a second
 plugin that injects into nanopb's output would need a separate toolchain plus
 declared `_validate.h`/`_validate.c` outputs.
 
+<a name="performance-considerations"></a>
 ## Performance Considerations
 
 - Rule data is stored in const arrays in program memory
@@ -682,19 +704,21 @@ declared `_validate.h`/`_validate.c` outputs.
   compile-time switches that matter (`PB_BUFFER_ONLY`, `PB_NO_ERRMSG`,
   `PB_VALIDATE_FILTER_STATIC_BUFFERS`, ...)
 
+<a name="error-messages"></a>
 ## Error Messages
 
 Validation errors include:
 - `field_path`: Dotted path to the field (e.g., "user.email"). An owned copy
   made at the moment the violation is recorded, so it stays valid for as long
-  as the `pb_violations_t` you passed in does -- note that nested-message
-  validation is a separate call with its own path tracking, so a violation
-  inside a submessage reports its path relative to that submessage (e.g.
-  `"email"`, not `"user.email"`)
+  as the `pb_violations_t` you passed in does. A violation inside a submessage
+  has the full path from the message you validated (`"user.email"`,
+  `"items[1].level"`)
 - `constraint_id`: Type of constraint violated (e.g., "string.min_len")
 - `message`: Human-readable error description. A static string literal by
   default; under `PB_VALIDATE_DEBUG`, numeric and string-length rules
   interpolate the actual/expected values (see [Debug Mode](#debug-mode))
+- `where`: the generated file and line of the check that failed
+  (`"radio_validate.c:20"`, a string literal; `NULL` with `-DPB_VALIDATE_NO_LOCATION`)
 
 Example violations:
 ```
@@ -705,5 +729,5 @@ items[2]: string.max_len - String exceeds maximum length of 50
 
 Under `PB_VALIDATE_DEBUG`, the last one instead reads something like:
 ```
-items[2]: string.max_len - String too long (got 62, expected 50)
+items[2]: string.max_len - String length must be <= 50 (got 62)
 ```

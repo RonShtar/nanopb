@@ -244,10 +244,23 @@ class Route(object):
         self.type_url = type_url
 
 
-def drop_line(indent, public_name, reason):
+#: Drop classes, the first word of every drop reason: [decode] = the packet is not a
+#: message of the protocol (not an Any, unknown type_url, pb_decode failed, nested too
+#: deep, no oneof arm); [validation] = it decoded, and a validate.proto rule failed.
+DROP_DECODE = 'decode'
+DROP_VALIDATION = 'validation'
+
+
+def drop_reason(reason, kind=DROP_DECODE):
+    """'[decode] cannot decode radio.Ping': the reason with its class in front."""
+    return '[%s] %s' % (kind, reason.replace('"', "'"))
+
+
+def drop_line(indent, public_name, reason, kind=DROP_DECODE):
     """The drop log: every build, through PB_VALIDATE_FILTER_DROP_CTX (pb_validate.h),
-    with the application's ctx (every generated filter function has one)."""
-    return '%sPB_VALIDATE_FILTER_DROP_CTX(ctx, "%s", "%s");\n' % (indent, public_name, reason.replace('"', "'"))
+    with the application's ctx (every generated filter function has one).
+    "radio: drop: [validation] radio.Ping validation failed (radio.pb.c:93)"."""
+    return '%sPB_VALIDATE_FILTER_DROP_CTX(ctx, "%s", "%s");\n' % (indent, public_name, drop_reason(reason, kind))
 
 
 class FilterSpec(object):

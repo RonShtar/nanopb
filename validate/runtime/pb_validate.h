@@ -10,13 +10,30 @@
 /* Version of this runtime. Generated code checks it and stops with an #error
  * when it is older than the generator that wrote it (copy pb_validate.h and
  * pb_validate.c from the same validate/runtime/ as the generator). */
-#define PB_VALIDATE_RUNTIME_VERSION 4
+#define PB_VALIDATE_RUNTIME_VERSION 5
 
 #include "pb.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h> /* strlen/strncmp in pb_validate_string_inline */
 #include <time.h>  /* For timestamp validation */
+
+/* Where a check or a drop is: "radio_validate.c:42", the generated file and line
+ * (a string literal, made at compile time: no run-time cost). Every violation keeps
+ * it (pb_violation_t.where) and the filters' logs show it. -DPB_VALIDATE_NO_LOCATION
+ * leaves it out. Compilers without __FILE_NAME__ (gcc before 12) give the path the
+ * file was compiled with. */
+#define PB_VALIDATE_STR_(x) #x
+#define PB_VALIDATE_STR(x) PB_VALIDATE_STR_(x)
+#ifndef PB_VALIDATE_WHERE
+#if defined(PB_VALIDATE_NO_LOCATION)
+#define PB_VALIDATE_WHERE NULL
+#elif defined(__FILE_NAME__)
+#define PB_VALIDATE_WHERE __FILE_NAME__ ":" PB_VALIDATE_STR(__LINE__)
+#else
+#define PB_VALIDATE_WHERE __FILE__ ":" PB_VALIDATE_STR(__LINE__)
+#endif
+#endif
 
 #ifdef __cplusplus
 extern "C"
@@ -68,7 +85,22 @@ extern "C"
 #else
 #define PB_VALIDATE_ABI_FIELD _f16
 #endif
+/* nanopb's PB_NO_ERRMSG and PB_BUFFER_ONLY change pb_istream_t, which the generated filters
+ * hand to pb_decode: _e0/_e1 (no errmsg / errmsg), _b1/_b0 (buffer only / callbacks). */
+#ifdef PB_NO_ERRMSG
+#define PB_VALIDATE_ABI_ERRMSG _e0
+#else
+#define PB_VALIDATE_ABI_ERRMSG _e1
+#endif
+#ifdef PB_BUFFER_ONLY
+#define PB_VALIDATE_ABI_BUFFER _b1
+#else
+#define PB_VALIDATE_ABI_BUFFER _b0
+#endif
 #define PB_VALIDATE_ABI_TAG                                                                    \
+    PB_VALIDATE_ABI_CAT(PB_VALIDATE_ABI_CAT(PB_VALIDATE_ABI_TAG_CORE, PB_VALIDATE_ABI_ERRMSG), \
+                        PB_VALIDATE_ABI_BUFFER)
+#define PB_VALIDATE_ABI_TAG_CORE                                                               \
     PB_VALIDATE_ABI_CAT(                                                                       \
         PB_VALIDATE_ABI_CAT(                                                                   \
             PB_VALIDATE_ABI_CAT(                                                               \
@@ -86,7 +118,12 @@ extern "C"
 #define pb_validate_context_push_index PB_VALIDATE_ABI(pb_validate_context_push_index)
 #define pb_validate_context_pop_index PB_VALIDATE_ABI(pb_validate_context_pop_index)
 #define pb_violations_record PB_VALIDATE_ABI(pb_violations_record)
-#define pb_violations_record_numeric PB_VALIDATE_ABI(pb_violations_record_numeric)
+#define pb_violations_record_at PB_VALIDATE_ABI(pb_violations_record_at)
+/* The numeric record passes where the check is (PB_VALIDATE_WHERE at the caller). */
+#define pb_violations_record_numeric(ctx, constraint_id, base_message, actual, expected) \
+    PB_VALIDATE_ABI(pb_violations_record_numeric_at)((ctx), (constraint_id), (base_message), (actual), \
+                                                     (expected), PB_VALIDATE_WHERE)
+#define pb_validate_context_prefix PB_VALIDATE_ABI(pb_validate_context_prefix)
 
     /* Violation structure representing a single validation error.
      *
@@ -98,6 +135,7 @@ extern "C"
     {
         char field_path[PB_VALIDATE_MAX_PATH_LENGTH]; /* Dotted path to the field, e.g., "user.email" */
         const char *constraint_id; /* Constraint identifier, e.g., "string.max_len" (string literal) */
+        const char *where;         /* The check that failed, e.g. "radio_validate.c:42" (literal; NULL: unknown) */
 #ifdef PB_VALIDATE_DEBUG
         char message[PB_VALIDATE_MAX_MESSAGE_LENGTH]; /* Human-readable error message, may include values */
 #else
@@ -243,7 +281,7 @@ extern "C"
      * implementation, based on PB_VALIDATE_DEBUG. It always marks the
      * call as failed, with or without a violations buffer. */
     #define PB_VALIDATE_RECORD(ctx_var, CONSTRAINT_ID, MESSAGE)                                                \
-        pb_violations_record(&(ctx_var), (CONSTRAINT_ID), (MESSAGE))
+        pb_violations_record_at(&(ctx_var), (CONSTRAINT_ID), (MESSAGE), PB_VALIDATE_WHERE)
 
     /* Generic numeric comparison helper. The generator supplies the
      * concrete C type, validator function and rule enum.
@@ -253,7 +291,7 @@ extern "C"
         do {                                                                                                   \
             CTYPE pbv_expected = (CTYPE)(VALUE_EXPR);                                                          \
             if (!PB_VALIDATE_COMPARE(FUNC, CTYPE, (msg_ptr)->field_name, pbv_expected, RULE_ENUM)) {           \
-                pb_violations_record_numeric(&(ctx_var), (CONSTRAINT_ID), "Value constraint failed",           \
+                pb_violations_record_numeric(&(ctx_var), (CONSTRAINT_ID), pb_validate_rule_text(RULE_ENUM), \
                                               (double)((msg_ptr)->field_name), (double)pbv_expected);          \
                 if (PB_VALIDATE_SHOULD_EXIT(ctx_var)) return false;                                            \
             }                                                                                                  \
@@ -277,7 +315,7 @@ extern "C"
             pb_size_t pbv_len_v = (pb_size_t)strlen((msg_ptr)->field_name);                                    \
             if (!pb_validate_string_inline((msg_ptr)->field_name, pbv_len_v,                                   \
                                            &pbv_min_len_v, PB_VALIDATE_RULE_MIN_LEN)) {                        \
-                pb_violations_record_numeric(&(ctx_var), (CONSTRAINT_ID), "String too short",                  \
+                pb_violations_record_numeric(&(ctx_var), (CONSTRAINT_ID), "String length must be >=",          \
                                               (double)pbv_len_v, (double)pbv_min_len_v);                       \
                 if (PB_VALIDATE_SHOULD_EXIT(ctx_var)) return false;                                            \
             }                                                                                                  \
@@ -301,7 +339,7 @@ extern "C"
             pb_size_t pbv_len_v = (pb_size_t)strlen((msg_ptr)->field_name);                                    \
             if (!pb_validate_string_inline((msg_ptr)->field_name, pbv_len_v,                                   \
                                            &pbv_max_len_v, PB_VALIDATE_RULE_MAX_LEN)) {                        \
-                pb_violations_record_numeric(&(ctx_var), (CONSTRAINT_ID), "String too long",                   \
+                pb_violations_record_numeric(&(ctx_var), (CONSTRAINT_ID), "String length must be <=",          \
                                               (double)pbv_len_v, (double)pbv_max_len_v);                       \
                 if (PB_VALIDATE_SHOULD_EXIT(ctx_var)) return false;                                            \
             }                                                                                                  \
@@ -643,7 +681,9 @@ extern "C"
     /* Nested message validation macros. */
     #define PB_VALIDATE_NESTED_MSG(ctx_var, validate_func, msg_ptr, field_name, violations_ptr)                \
         do {                                                                                                   \
-            bool pbv_ok_nested = validate_func(&(msg_ptr)->field_name, (violations_ptr));                      \
+            pb_size_t pbv_first = pb_violations_count((ctx_var).violations);                            \
+            bool pbv_ok_nested = validate_func(&(msg_ptr)->field_name, (violations_ptr));               \
+            if (!pbv_ok_nested) pb_validate_context_prefix(&(ctx_var), pbv_first);                      \
             if (!pbv_ok_nested) (ctx_var).failed = true;                                                       \
             if (!pbv_ok_nested && PB_VALIDATE_SHOULD_EXIT(ctx_var)) {                                          \
                 pb_validate_context_pop_field(&(ctx_var));                                                     \
@@ -654,7 +694,9 @@ extern "C"
     #define PB_VALIDATE_NESTED_MSG_OPTIONAL(ctx_var, validate_func, msg_ptr, field_name, violations_ptr)       \
         do {                                                                                                   \
             if ((msg_ptr)->has_##field_name) {                                                                 \
-                bool pbv_ok_nested = validate_func(&(msg_ptr)->field_name, (violations_ptr));                  \
+                pb_size_t pbv_first = pb_violations_count((ctx_var).violations);                        \
+                bool pbv_ok_nested = validate_func(&(msg_ptr)->field_name, (violations_ptr));           \
+                if (!pbv_ok_nested) pb_validate_context_prefix(&(ctx_var), pbv_first);                  \
                 if (!pbv_ok_nested) (ctx_var).failed = true;                                                   \
             if (!pbv_ok_nested && PB_VALIDATE_SHOULD_EXIT(ctx_var)) {                                          \
                     pb_validate_context_pop_field(&(ctx_var));                                                 \
@@ -672,9 +714,12 @@ extern "C"
             pb_size_t pbv_n = (pb_size_t)(COUNT);                                                              \
             pb_size_t pbv_i;                                                                                   \
             for (pbv_i = 0; pbv_i < pbv_n; ++pbv_i) {                                                          \
-                bool pbv_ok_nested;                                                                            \
+                bool pbv_ok_nested;                                                                     \
+                pb_size_t pbv_first;                                                                    \
                 PB_VALIDATE_PUSH_INDEX(ctx_var, pbv_i);                                                        \
-                pbv_ok_nested = validate_func(&(ITEM), (violations_ptr));                                      \
+                pbv_first = pb_violations_count((ctx_var).violations);                                  \
+                pbv_ok_nested = validate_func(&(ITEM), (violations_ptr));                               \
+                if (!pbv_ok_nested) pb_validate_context_prefix(&(ctx_var), pbv_first);                  \
                 PB_VALIDATE_POP_INDEX(ctx_var);                                                                \
                 if (!pbv_ok_nested) (ctx_var).failed = true;                                                   \
                 if (!pbv_ok_nested && PB_VALIDATE_SHOULD_EXIT(ctx_var)) {                                      \
@@ -712,7 +757,9 @@ extern "C"
      */
     #define PB_VALIDATE_NESTED_MSG_ONEOF(ctx_var, validate_func, msg_ptr, oneof_name, field_name, violations_ptr) \
         do {                                                                                                   \
-            bool pbv_ok_nested = validate_func(&(msg_ptr)->oneof_name.field_name, (violations_ptr));           \
+            pb_size_t pbv_first = pb_violations_count((ctx_var).violations);                            \
+            bool pbv_ok_nested = validate_func(&(msg_ptr)->oneof_name.field_name, (violations_ptr));    \
+            if (!pbv_ok_nested) pb_validate_context_prefix(&(ctx_var), pbv_first);                      \
             if (!pbv_ok_nested) (ctx_var).failed = true;                                                       \
             if (!pbv_ok_nested && PB_VALIDATE_SHOULD_EXIT(ctx_var)) {                                          \
                 pb_validate_context_pop_field(&(ctx_var));                                                     \
@@ -723,7 +770,9 @@ extern "C"
     #define PB_VALIDATE_NESTED_MSG_POINTER(ctx_var, validate_func, msg_ptr, field_name, violations_ptr)        \
         do {                                                                                                   \
             if ((msg_ptr)->field_name) {                                                                       \
-                bool pbv_ok_nested = validate_func((msg_ptr)->field_name, (violations_ptr));                   \
+                pb_size_t pbv_first = pb_violations_count((ctx_var).violations);                        \
+                bool pbv_ok_nested = validate_func((msg_ptr)->field_name, (violations_ptr));            \
+                if (!pbv_ok_nested) pb_validate_context_prefix(&(ctx_var), pbv_first);                  \
                 if (!pbv_ok_nested) (ctx_var).failed = true;                                                   \
             if (!pbv_ok_nested && PB_VALIDATE_SHOULD_EXIT(ctx_var)) {                                          \
                     pb_validate_context_pop_field(&(ctx_var));                                                 \
@@ -1022,9 +1071,26 @@ extern "C"
      * both work. Define it yourself to count drops or use another format.
      * Debug builds (PB_VALIDATE_DEBUG) also log every violated rule after it.
      */
+    /* Where the drop happened, at the end of every drop line: " (camera.pb.c:412)",
+     * the generated file and line that dropped the packet (a string literal, no run-time
+     * cost). -DPB_VALIDATE_FILTER_NO_LOCATION leaves it out. */
+    #ifndef PB_VALIDATE_FILTER_LOCATION
+    #ifdef PB_VALIDATE_FILTER_NO_LOCATION
+    #define PB_VALIDATE_FILTER_LOCATION ""
+    #else
+    #if defined(PB_VALIDATE_NO_LOCATION)
+    #define PB_VALIDATE_FILTER_LOCATION ""
+    #elif defined(__FILE_NAME__)
+    #define PB_VALIDATE_FILTER_LOCATION " (" __FILE_NAME__ ":" PB_VALIDATE_STR(__LINE__) ")"
+    #else
+    #define PB_VALIDATE_FILTER_LOCATION " (" __FILE__ ":" PB_VALIDATE_STR(__LINE__) ")"
+    #endif
+    #endif
+    #endif
+
     #ifndef PB_VALIDATE_FILTER_DROP
     #define PB_VALIDATE_FILTER_DROP(filter_name, reason) \
-        PB_VALIDATE_FILTER_LOG(filter_name ": drop: " reason "\n")
+        PB_VALIDATE_FILTER_LOG(filter_name ": drop: " reason PB_VALIDATE_FILTER_LOCATION "\n")
     #endif
 
     /* Debug builds (PB_VALIDATE_DEBUG) only: called after the drop line for
@@ -1035,7 +1101,7 @@ extern "C"
      */
     #ifndef PB_VALIDATE_FILTER_RULE
     #define PB_VALIDATE_FILTER_RULE(reason, field_path, rule_id, message) \
-        PB_VALIDATE_FILTER_LOG(reason ": %s %s: %s\n", (field_path), (rule_id), (message))
+        PB_VALIDATE_FILTER_LOG("%s: %s %s: %s\n", (reason), (field_path), (rule_id), (message))
     #endif
 
     /* The hooks the generated filters call: the same as above, plus the `ctx`
@@ -1051,14 +1117,15 @@ extern "C"
     #ifndef PB_VALIDATE_FILTER_DROP_CTX
     #ifdef PB_VALIDATE_FILTER_LOG_CTX
     #define PB_VALIDATE_FILTER_DROP_CTX(ctx, filter_name, reason) \
-        PB_VALIDATE_FILTER_LOG_CTX((ctx), filter_name ": drop: " reason "\n")
+        PB_VALIDATE_FILTER_LOG_CTX((ctx), filter_name ": drop: " reason PB_VALIDATE_FILTER_LOCATION "\n")
     #else
     #define PB_VALIDATE_FILTER_DROP_CTX(ctx, filter_name, reason) \
         PB_VALIDATE_FILTER_DROP(filter_name, reason)
     #endif
     #endif
 
-    /* Debug builds (PB_VALIDATE_DEBUG) only: PB_VALIDATE_FILTER_RULE with ctx.
+    /* PB_VALIDATE_FILTER_RULE with ctx: called after the drop line for every violated
+     * rule (see PB_VALIDATE_FILTER_REASONS below).
      * With PB_VALIDATE_FILTER_LOG_CTX defined, every violated rule goes to it too,
      * as ONE string "<reason>: <field path> <rule id>: <message>\n" (joined at run
      * time in a stack buffer of PB_VALIDATE_RULE_LINE_LENGTH bytes, cut if longer),
@@ -1067,7 +1134,7 @@ extern "C"
     #ifndef PB_VALIDATE_RULE_LINE_LENGTH
     #define PB_VALIDATE_RULE_LINE_LENGTH (PB_VALIDATE_MAX_PATH_LENGTH + PB_VALIDATE_MAX_MESSAGE_LENGTH + 96)
     #endif
-    #if defined(PB_VALIDATE_DEBUG) && defined(PB_VALIDATE_FILTER_LOG_CTX)
+    #ifdef PB_VALIDATE_FILTER_LOG_CTX
     static inline char *pb_validate_rule_line_put(char *out, char *end, const char *text)
     {
         while (text && *text && out < end)
@@ -1075,7 +1142,8 @@ extern "C"
         return out;
     }
 
-    /* "<reason>: <field_path> <rule_id>: <message>\n" into line[size], NUL-terminated. */
+    /* "<reason>: <field_path> <rule_id>: <message>\n" into line[size], NUL-terminated;
+     * an empty rule_id or message is left out with its separator. */
     static inline const char *pb_validate_rule_line(char *line, size_t size, const char *reason,
                                                     const char *field_path, const char *rule_id,
                                                     const char *message)
@@ -1084,10 +1152,17 @@ extern "C"
         char *out = pb_validate_rule_line_put(line, end, reason);
         out = pb_validate_rule_line_put(out, end, ": ");
         out = pb_validate_rule_line_put(out, end, field_path);
-        out = pb_validate_rule_line_put(out, end, " ");
-        out = pb_validate_rule_line_put(out, end, rule_id);
-        out = pb_validate_rule_line_put(out, end, ": ");
-        out = pb_validate_rule_line_put(out, end, message);
+        if (rule_id && *rule_id)
+        {
+            out = pb_validate_rule_line_put(out, end, " ");
+            out = pb_validate_rule_line_put(out, end, rule_id);
+            out = pb_validate_rule_line_put(out, end, ":");
+        }
+        if (message && *message)
+        {
+            out = pb_validate_rule_line_put(out, end, " ");
+            out = pb_validate_rule_line_put(out, end, message);
+        }
         *out++ = '\n';
         *out = '\0';
         return line;
@@ -1105,6 +1180,112 @@ extern "C"
     #define PB_VALIDATE_FILTER_RULE_CTX(ctx, reason, field_path, rule_id, message) \
         PB_VALIDATE_FILTER_RULE(reason, field_path, rule_id, message)
     #endif
+    #endif
+
+    /* Why a packet was dropped, after its drop line: the violated rules (field path,
+     * rule id, message) and, when pb_decode failed, nanopb's error and the byte it
+     * stopped at. On by default in debug builds and whenever PB_VALIDATE_FILTER_LOG_CTX
+     * is defined (also in release builds: the filter then runs the validator a second
+     * time, with a violations buffer, only for a packet it drops; accepted packets
+     * cost nothing extra). -DPB_VALIDATE_FILTER_NO_REASONS turns it off;
+     * -DPB_VALIDATE_FILTER_REASONS turns it on with a printf-style PB_VALIDATE_FILTER_LOG.
+     * The message a logger gets lives only during the call: copy it to keep it. */
+    #if !defined(PB_VALIDATE_FILTER_REASONS) && !defined(PB_VALIDATE_FILTER_NO_REASONS) && \
+        (defined(PB_VALIDATE_DEBUG) || defined(PB_VALIDATE_FILTER_LOG_CTX))
+    #define PB_VALIDATE_FILTER_REASONS 1
+    #endif
+    #if defined(PB_VALIDATE_FILTER_NO_REASONS) && defined(PB_VALIDATE_FILTER_REASONS)
+    #undef PB_VALIDATE_FILTER_REASONS
+    #endif
+
+    #ifdef PB_VALIDATE_FILTER_REASONS
+    #include "pb_decode.h" /* pb_istream_t for pb_validate_filter_decode_error */
+
+    /* Every violation of `violations` through PB_VALIDATE_FILTER_RULE_CTX, one line each:
+     *   debug (PB_VALIDATE_DEBUG): field path, rule id, message with the values, and where
+     *     the check is: "radio.Ping validation failed: inner.level uint32.lte: Value must be
+     *     <= 10 (got 50) (radio_validate.c:20)"
+     *   release: the field path and where only: "radio.Ping validation failed: inner.level
+     *     (radio_validate.c:20)" */
+    static inline void pb_validate_filter_report(void *ctx, const char *reason, const pb_violations_t *violations)
+    {
+        pb_size_t i;
+        for (i = 0; i < violations->count; i++)
+        {
+            const pb_violation_t *v = &violations->violations[i];
+            const char *message = v->message;
+            char text[PB_VALIDATE_MAX_MESSAGE_LENGTH + 64];
+            size_t n = 0;
+            const char *part;
+            const char *parts[4];
+            size_t p;
+    #ifdef PB_VALIDATE_DEBUG
+            const char *rule_id = v->constraint_id;
+            parts[0] = message ? message : "";
+            parts[1] = v->where ? " (" : "";
+    #else
+            const char *rule_id = "";
+            (void)message;
+            parts[0] = "";
+            parts[1] = v->where ? "(" : "";
+    #endif
+            parts[2] = v->where ? v->where : "";
+            parts[3] = v->where ? ")" : "";
+            for (p = 0; p < 4; p++)
+                for (part = parts[p]; *part && n + 1 < sizeof(text); part++)
+                    text[n++] = *part;
+            text[n] = '\0';
+            PB_VALIDATE_FILTER_RULE_CTX(ctx, reason, v->field_path, rule_id, text);
+            (void)rule_id; /* the default hooks are empty */
+            (void)text;
+            (void)v;
+        }
+        if (violations->truncated)
+            PB_VALIDATE_FILTER_RULE_CTX(ctx, reason, "...", "more", "more violations than PB_VALIDATE_MAX_VIOLATIONS");
+        (void)ctx;
+        (void)reason;
+    }
+
+    /* "123" into out[12]; returns out. */
+    static inline const char *pb_validate_utoa(char *out, size_t value)
+    {
+        char digits[24];
+        size_t n = 0, i = 0;
+        do
+        {
+            digits[n++] = (char)('0' + value % 10);
+            value /= 10;
+        } while (value && n < sizeof(digits));
+        while (n && i < 23)
+            out[i++] = digits[--n];
+        out[i] = '\0';
+        return out;
+    }
+
+    /* pb_decode failed on `size` bytes: one line with nanopb's error and the byte
+     * it stopped at, through PB_VALIDATE_FILTER_RULE_CTX:
+     *     debug:   "<reason>: byte 24 of 26 pb_decode: string overflow"
+     *     release: "<reason>: byte 24 of 26" */
+    static inline void pb_validate_filter_decode_error(void *ctx, const char *reason, const pb_istream_t *stream,
+                                                       size_t size)
+    {
+        char at[64];
+        char number[24];
+        size_t done = (stream->bytes_left <= size) ? size - stream->bytes_left : 0;
+        at[0] = '\0';
+        strcat(at, "byte ");
+        strcat(at, pb_validate_utoa(number, done));
+        strcat(at, " of ");
+        strcat(at, pb_validate_utoa(number, size));
+    #ifdef PB_VALIDATE_DEBUG
+        PB_VALIDATE_FILTER_RULE_CTX(ctx, reason, at, "pb_decode", PB_GET_ERROR(stream));
+    #else
+        PB_VALIDATE_FILTER_RULE_CTX(ctx, reason, at, "", "");
+    #endif
+        (void)ctx;
+        (void)reason;
+        (void)stream;
+    }
     #endif
 
     /* Rule types for internal use */
@@ -1138,6 +1319,20 @@ extern "C"
         PB_VALIDATE_RULE_MUTEX,
         PB_VALIDATE_RULE_AT_LEAST
     } pb_validate_rule_type_t;
+
+    /* Debug messages of the numeric rules: "<text> <limit> (got <value>)". */
+    static inline const char *pb_validate_rule_text(pb_validate_rule_type_t rule)
+    {
+        switch (rule)
+        {
+        case PB_VALIDATE_RULE_LT: return "Value must be <";
+        case PB_VALIDATE_RULE_LTE: return "Value must be <=";
+        case PB_VALIDATE_RULE_GT: return "Value must be >";
+        case PB_VALIDATE_RULE_GTE: return "Value must be >=";
+        case PB_VALIDATE_RULE_EQ: return "Value must be";
+        default: return "Value constraint failed, limit";
+        }
+    }
 
     /* Validation functions for primitive types */
     bool pb_validate_int32(int32_t value, const void *rule_data, pb_validate_rule_type_t rule_type);
@@ -1246,6 +1441,17 @@ extern "C"
      * above (e.g. hand-emitted loops for repeated.items / in / not_in rules). */
     void pb_violations_record(pb_validate_context_t *ctx, const char *constraint_id, const char *message);
 
+    /* The same, and where the check is ("radio_validate.c:42", a string literal or NULL):
+     * what PB_VALIDATE_RECORD calls. */
+    void pb_violations_record_at(pb_validate_context_t *ctx, const char *constraint_id, const char *message,
+                                 const char *where);
+
+    /* After a nested validator failed: puts this context's path in front of the
+     * field paths of violations[first...] (what the nested validator recorded,
+     * relative to its own message), so "level" becomes "inner.level" or
+     * "items[1].level". Called by the PB_VALIDATE_NESTED_MSG_* macros. */
+    void pb_validate_context_prefix(pb_validate_context_t *ctx, pb_size_t first);
+
 #ifdef PB_VALIDATE_DEBUG
     /* Debug-only: like pb_violations_record, but formats the actual and
      * expected numeric values into the violation message
@@ -1253,8 +1459,9 @@ extern "C"
      * Only used by the macros/emitters that carry a comparable numeric
      * value (numeric rules, string length rules); everything else still
      * records a plain static message via pb_violations_record. */
-    void pb_violations_record_numeric(pb_validate_context_t *ctx, const char *constraint_id,
-                                       const char *base_message, double actual, double expected);
+    void PB_VALIDATE_ABI(pb_violations_record_numeric_at)(pb_validate_context_t *ctx, const char *constraint_id,
+                                                          const char *base_message, double actual,
+                                                          double expected, const char *where);
 #endif
 
     /* Repeated field count helpers */

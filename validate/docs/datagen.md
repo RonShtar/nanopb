@@ -19,6 +19,7 @@ A Python module for generating valid and invalid protobuf test data based on val
 - [Sizes](#sizes)
 - [See Also](#see-also)
 
+<a name="features"></a>
 ## Features
 
 - 📝 **Parse validation rules** from `.proto` files
@@ -28,6 +29,7 @@ A Python module for generating valid and invalid protobuf test data based on val
 - 🎲 **Reproducible** with random seeds
 - 🎯 **Type-safe** with full validation rule support
 
+<a name="supported-validation-rules"></a>
 ## Supported Validation Rules
 
 ### Numeric Types (int32, int64, uint32, uint64, sint32, sint64, fixed32, fixed64, sfixed32, sfixed64, float, double)
@@ -65,6 +67,7 @@ A Python module for generating valid and invalid protobuf test data based on val
 A oneof carries exactly one generated member, so the dictionary returned by
 `generate_valid()` is what gets encoded.
 
+<a name="nanopb-storage-limits"></a>
 ## nanopb Storage Limits
 
 Data that satisfies `validate.proto` can still be undecodable on the target:
@@ -96,6 +99,7 @@ Likewise `generate_invalid()` raises `ValidationRuleNotViolatableError` for
 rules that cannot be broken by decodable data (`max_len` equal to the buffer
 size, `lte` equal to the type maximum, ...).
 
+<a name="installation"></a>
 ## Installation
 
 The generator is part of the nanopb project. Ensure you have the required dependencies:
@@ -104,6 +108,7 @@ The generator is part of the nanopb project. Ensure you have the required depend
 pip install protobuf grpcio-tools
 ```
 
+<a name="usage"></a>
 ## Usage
 
 ### Command Line Interface
@@ -193,6 +198,7 @@ hex_string = generator.format_output(binary_data, OutputFormat.HEX_STRING)
 print(hex_string)  # 084b1032...
 ```
 
+<a name="examples"></a>
 ## Examples
 
 ### Example 1: Generate Test Vectors
@@ -259,6 +265,7 @@ for i in range(1000):
     test_api_endpoint(binary)
 ```
 
+<a name="output-formats"></a>
 ## Output Formats
 
 ### Binary (`OutputFormat.BINARY`)
@@ -280,6 +287,7 @@ const size_t test_data_size = 6;
 b'\x08K\x102\x18\x01'
 ```
 
+<a name="validation-rules-reference"></a>
 ## Validation Rules Reference
 
 ### Example Proto File
@@ -321,6 +329,7 @@ message User {
 }
 ```
 
+<a name="architecture"></a>
 ## Architecture
 
 The data generator consists of several components:
@@ -331,6 +340,7 @@ The data generator consists of several components:
 4. **Encoder**: Encodes data to protobuf wire format
 5. **Formatters**: Format binary data to various output formats
 
+<a name="limitations"></a>
 ## Limitations
 
 - `pattern` rules are not supported (the C runtime has no regex engine either)
@@ -339,6 +349,7 @@ The data generator consists of several components:
 - Strings are generated from ASCII characters, so `min_len`/`max_len` (bytes)
   and character counts agree
 
+<a name="testing"></a>
 ## Testing
 
 `tests/data_generator_stress` is a regression suite that runs in the normal
@@ -354,6 +365,7 @@ rule with nanopb limits (inline and from `.options` files), then
 
 Run only that suite with `cd tests && scons data_generator_stress`.
 
+<a name="integration-with-nanopb"></a>
 ## Integration with Nanopb
 
 The generated test data can be used to:
@@ -387,6 +399,7 @@ void test_validation() {
 }
 ```
 
+<a name="sizes"></a>
 ## Sizes
 
 `generate_valid(message, seed=..., fill=F)` sets every string, bytes, repeated and map field
@@ -396,6 +409,7 @@ small,medium,large,fragmented` (or `MIN-MAX`) uses it to find, per message, a va
 in each range (small 100-256, medium 400-800, large 900-1470 bytes, fragmented more than one
 MTU); packets over `--mtu` (default 1500) are written to the capture as IPv4 fragments.
 
+<a name="see-also"></a>
 ## See Also
 
 - [nanopb documentation](https://jpa.kapsi.fi/nanopb/)

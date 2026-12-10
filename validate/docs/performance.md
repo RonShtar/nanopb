@@ -70,6 +70,7 @@ files and nanopb with optimization (below), `PB_BUFFER_ONLY` + `PB_NO_ERRMSG` (a
 a tight `--any-value-size` and tight `max_count` / `max_size` (smaller structs to clear and
 copy).
 
+<a name="protocol-filters-any-compile-flags-and-packet-sizes"></a>
 ## Protocol filters (`Any`): compile flags and packet sizes
 
 The sections below were measured earlier, on the same `pb_decode` path; the advice still holds. Measured on a PC (zig/clang 21, `camera_udp` and `fleet_udp`,
@@ -176,17 +177,20 @@ Validation (`pb_validate.h`):
 | define | default | effect |
 |---|---|---|
 | `PB_VALIDATE_EARLY_EXIT` | 1 | Stop at the first violation. 0 runs every rule even after a failure. |
-| `PB_VALIDATE_DEBUG` | off | Collect every violation with value-formatted messages; filters log rejections through `PB_VALIDATE_FILTER_LOG`. About 1.6x slower and 4x the stack in the benchmark. Development builds only. |
+| `PB_VALIDATE_DEBUG` | off | Collect every violation with value-formatted messages; filter drop logs give every detail (rule id, values, nanopb's decode error). About 1.6x slower and 4x the stack in the benchmark. Development builds only; `gen --optimize` is skipped in them (they keep e.g. `-O0 -g3`). |
 | `PB_VALIDATE_MAX_VIOLATIONS` | 16 | Entries in `pb_violations_t`. Its size is roughly this times `PB_VALIDATE_MAX_PATH_LENGTH`; only matters when you pass a buffer. |
 | `PB_VALIDATE_MAX_PATH_LENGTH` | 128 | Bytes for one violation's field path. Set it to your longest dotted path + 1. |
 | `PB_VALIDATE_MAX_PATH_DEPTH` | 16 | Path segments tracked while validating with a buffer. Set it to your deepest nesting (fields + array indexes; a map with `keys`/`values` rules needs 3: `counts`, `[i]`, `key`). |
 | `PB_VALIDATE_FILTER_STATIC_BUFFERS` | off | Filters decode into `static` structs instead of the stack. Saves the size of the entrypoint (and `Any` payload) struct per call, but the filter is then not reentrant: do not call the same filter from two threads or from an interrupt. |
-| `PB_VALIDATE_FILTER_LOG(fmt, ...)` | no-op | Filter logging hook (printf-style or one string). Receives one line per dropped packet in every build, plus every violated rule with `PB_VALIDATE_DEBUG`. |
-| `PB_VALIDATE_FILTER_RULE(reason, path, id, message)` | printf-style via `PB_VALIDATE_FILTER_LOG` | `PB_VALIDATE_DEBUG` only: one call per violated rule after the drop line. |
+| `PB_VALIDATE_FILTER_LOG(fmt, ...)` | no-op | Filter logging hook (printf-style or one string). Receives one line per dropped packet in every build (`[decode]` or `[validation]`, with the generated file and line), plus the reasons when `PB_VALIDATE_FILTER_REASONS` is on. |
+| `PB_VALIDATE_FILTER_RULE(reason, path, id, message)` | printf-style via `PB_VALIDATE_FILTER_LOG` | With `PB_VALIDATE_FILTER_REASONS`: one call per violated rule after the drop line (release: `id` and `message` empty, the line of the check in `message`). |
+| `PB_VALIDATE_FILTER_REASONS` | on with `PB_VALIDATE_FILTER_LOG_CTX` or `PB_VALIDATE_DEBUG` | After a drop, log why: the violated rules (release: field path + line of the check; debug: also rule id and values) or where `pb_decode` stopped. A dropped packet is validated a second time with a `pb_violations_t` (on the stack, static with `PB_VALIDATE_FILTER_STATIC_BUFFERS`); accepted packets cost nothing extra. |
+| `PB_VALIDATE_FILTER_NO_REASONS` | off | Only the drop line, never the reasons (no second pass, no `pb_violations_t`). |
+| `PB_VALIDATE_NO_LOCATION` | off | Leave out the `(file.c:line)` of drop lines and of `pb_violation_t.where`. |
 | `PB_VALIDATE_FILTER_DROP(filter, reason)` | one string via `PB_VALIDATE_FILTER_LOG` | Called once per dropped packet, on the reject path only; accepted packets never pay for it. |
 | `PB_VALIDATE_FILTER_LOG_CTX(ctx, msg)` | not defined | Define it to log with the `ctx` passed to `_udp`/`_tcp`: every drop then calls it with one string instead of `PB_VALIDATE_FILTER_DROP`. |
 | `PB_VALIDATE_FILTER_DROP_CTX(ctx, filter, reason)` | `PB_VALIDATE_FILTER_LOG_CTX` if defined, else `PB_VALIDATE_FILTER_DROP` | What the generated filters call for every drop. |
-| `PB_VALIDATE_FILTER_RULE_CTX(ctx, reason, path, id, message)` | `PB_VALIDATE_FILTER_RULE` | `PB_VALIDATE_DEBUG` only: the per-rule call the filters make, with `ctx`. |
+| `PB_VALIDATE_FILTER_RULE_CTX(ctx, reason, path, id, message)` | one joined string to `PB_VALIDATE_FILTER_LOG_CTX` if defined, else `PB_VALIDATE_FILTER_RULE` | With `PB_VALIDATE_FILTER_REASONS`: the per-rule call the filters make, with `ctx`. |
 | `PB_VALIDATE_FILTER_MAX_ANY_DEPTH` | 4 | Protocol filters (`--protocol-filter`): levels of `Any` resolved inside each other. Each level keeps one decoded message on the stack; with `PB_VALIDATE_FILTER_STATIC_BUFFERS` a message gets a static struct (one per level if it holds `Any` fields). Defined in `pb_validate.h`: same value for every file. |
 
 nanopb (`pb.h`, see [reference](../../docs/reference.md#compilation-options)):
@@ -220,6 +224,7 @@ Keep `PB_VALIDATE_EARLY_EXIT` at 1 and `PB_VALIDATE_DEBUG` off. Call the
 generated filters, or validators with a `NULL` buffer, on the hot path; pass
 a `pb_violations_t` only where you report why a message was rejected.
 
+<a name="measuring"></a>
 ## Measuring
 
     python validate/tests/c/validate_benchmark/bench.py [--iterations N] [--cc "arm-none-eabi-gcc ..."]

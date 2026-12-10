@@ -2,8 +2,8 @@
 
 validate/UPSTREAM names the nanopb commit this tree is based on. Compared with
 it, every file outside validate/ must be unchanged, except files nanopb does
-not have (CLAUDE.md, agent_docs/, .claude/, our CI workflow
-.github/workflows/validate_tests.yml), one block appended to the end of
+not have (our CI workflow .github/workflows/validate_tests.yml), one block
+appended to the end of
 .gitignore, and the few exact edits listed in UPSTREAM_PATCHES. After merging a new nanopb version, put its commit in
 validate/UPSTREAM.
 
@@ -17,7 +17,7 @@ import unittest
 from helpers import REPO_ROOT, VALIDATE_DIR
 
 #: Paths nanopb does not have; adding them never conflicts with a merge.
-FORK_ONLY = ('validate', 'CLAUDE.md', 'agent_docs', '.claude')
+FORK_ONLY = ('validate',)
 #: Single files nanopb does not have, in folders that are nanopb's (GitHub reads
 #: workflows only from .github/workflows/). They may be added, never other files there.
 FORK_ONLY_FILES = ('.github/workflows/validate_tests.yml',)

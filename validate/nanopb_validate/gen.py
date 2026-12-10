@@ -233,15 +233,16 @@ def compile_if_wrap(names, text, file_name):
     return opening + '\n' + text.rstrip('\n') + '\n\n#endif /* %s */\n' % label
 
 
-def first_include_lines(files):
-    """'#include "FILE"' for every --first-include, before the --compile-if gate:
-    the project's header that defines CONFIG_COMPILE_FILTER (or not)."""
+def first_include_lines(files, option='--c-include'):
+    """'#include "FILE"' for every --c-include (top of each generated .c, before the
+    --compile-if gate: the project's header that defines CONFIG_COMPILE_FILTER or not)
+    or --h-include (top of each generated .h)."""
 
     out = ''
     for name in files or ():
         name = name.strip().replace('\\', '/')
         if not name or '"' in name or '\n' in name:
-            raise BackendError('--first-include %r: give a header name such as filter_source_include.h' % name)
+            raise BackendError('%s %r: give a header name such as filter_source_include.h' % (option, name))
         out += '#include "%s"\n' % name
     return out
 
@@ -268,14 +269,15 @@ def optimize_lines(level):
     level = level.strip().lstrip('-')
     if not OPTIMIZE_RE.match(level):
         raise BackendError('--optimize %s: give a GCC level such as O2, O3, Os' % level)
-    return ('/* --optimize %s: GCC compiles this file at -%s, whatever the build flags. */\n'
-            '#if defined(__GNUC__) && !defined(__clang__)\n'
+    return ('/* --optimize %s: GCC compiles this file at -%s in release builds, whatever the build\n'
+            ' * flags; PB_VALIDATE_DEBUG builds keep the build\'s own flags (e.g. -O0 -g3). */\n'
+            '#if defined(__GNUC__) && !defined(__clang__) && !defined(PB_VALIDATE_DEBUG)\n'
             '#pragma GCC optimize ("%s")\n'
             '#endif\n' % (level, level, level))
 
 
 def merge_unit(unit, gendir, outdir, validate, protocol=None, author=None, public=None,
-               header_dir='', compile_if=(), first_include=(), optimize=None):
+               header_dir='', compile_if=(), c_include=(), optimize=None, h_include=()):
     """Merge the unit's generated files into <unit>.pb.c/.h and <unit>_validate.c/.h.
 
     <unit>.pb.*: every .pb.c/.pb.h of the unit and its imports (types,
@@ -342,16 +344,19 @@ def merge_unit(unit, gendir, outdir, validate, protocol=None, author=None, publi
         return ''.join(line + '\n' for line in lib_includes), bodies, checks
 
     def write(name, text):
-        # --compile-if NAME: the whole file (after the Doxygen banner) inside #ifdef NAME;
+        # .c: --c-include, then --compile-if NAME around the rest (#ifdef NAME ... #endif),
         # wrapped after scoping, so the user's NAME is never prefixed with the unit.
+        # .h: --h-include, then the header as it is: no #ifdef, only the code is compiled out.
         from c_layout import tidy_c
         body = scope_to_unit(text, c_identifier(unit.name), aliases)
         if name.endswith('.c'):
             # Before every include, so the inline code of the headers is optimized too.
             body = optimize_lines(optimize) + body
+            text = first_include_lines(c_include) + compile_if_wrap(compile_if, body, name)
+        else:
+            text = first_include_lines(h_include, '--h-include') + body
         with open(os.path.join(outdir, name), 'w', newline='\n') as handle:
-            handle.write(tidy_c(banner(name) + first_include_lines(first_include)
-                                + compile_if_wrap(compile_if, body, name)))
+            handle.write(tidy_c(banner(name) + text))
 
     # nanopb's aliases for the prefixed imports (#define google_protobuf_Any camera_google_protobuf_Any).
     aliases = []
@@ -708,12 +713,19 @@ def include_format_opts(prefix):
     return ['-L#include <%s/%%s>' % prefix] if prefix else []
 
 
+def c_includes(args):
+    """--c-include files, then --first-include (its older name)."""
+
+    return list(getattr(args, 'c_include', None) or ()) + list(getattr(args, 'first_include', None) or ())
+
+
 def cmd_gen_c(args):
     validate = not args.no_validate
     tempdirs = []
     # Bad option values fail before any file is written.
     compile_if_condition(getattr(args, 'compile_if', None))
-    first_include_lines(getattr(args, 'first_include', None))
+    first_include_lines(c_includes(args))
+    first_include_lines(getattr(args, 'h_include', None), '--h-include')
     optimize_lines(getattr(args, 'optimize', None))
     for name in select_units(args):
         header_dir_for(getattr(args, 'header_dir', None), name)
@@ -803,8 +815,9 @@ def _gen_jobs(args, validate, jobs, tempdirs):
                                           getattr(args, 'author', None), public,
                                           header_dir_for(getattr(args, 'header_dir', None), name),
                                           getattr(args, 'compile_if', None) or (),
-                                          getattr(args, 'first_include', None) or (),
-                                          getattr(args, 'optimize', None))
+                                          c_includes(args),
+                                          getattr(args, 'optimize', None),
+                                          getattr(args, 'h_include', None) or ())
         with open(os.path.join(outdir, header)) as handle:
             header_text = handle.read()
         dynamic = dynamic_fields(header_text)
