@@ -70,6 +70,7 @@ files and nanopb with optimization (below), `PB_BUFFER_ONLY` + `PB_NO_ERRMSG` (a
 a tight `--any-value-size` and tight `max_count` / `max_size` (smaller structs to clear and
 copy).
 
+<a name="protocol-filters-any-compile-flags-and-packet-sizes"></a>
 ## Protocol filters (`Any`): compile flags and packet sizes
 
 The sections below were measured earlier, on the same `pb_decode` path; the advice still holds. Measured on a PC (zig/clang 21, `camera_udp` and `fleet_udp`,
@@ -220,6 +221,7 @@ Keep `PB_VALIDATE_EARLY_EXIT` at 1 and `PB_VALIDATE_DEBUG` off. Call the
 generated filters, or validators with a `NULL` buffer, on the hot path; pass
 a `pb_violations_t` only where you report why a message was rejected.
 
+<a name="measuring"></a>
 ## Measuring
 
     python validate/tests/c/validate_benchmark/bench.py [--iterations N] [--cc "arm-none-eabi-gcc ..."]

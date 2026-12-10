@@ -30,6 +30,7 @@ from a terminal (see [Command line](#command-line)).
 - [Troubleshooting](#troubleshooting)
 - [Tests](#tests)
 
+<a name="requirements"></a>
 ## Requirements
 
 - Wireshark 3.6 or newer with Lua support. Check that **Help > About Wireshark > Wireshark** says "with Lua".
@@ -39,6 +40,7 @@ from a terminal (see [Command line](#command-line)).
 
   On Windows, `python3` is often only the Microsoft Store stub; use `python` or the full path to `python.exe`.
 
+<a name="protos-directory-layout"></a>
 ## Protos directory layout
 
 Each subdirectory of the protos directory that contains `.proto` files is a
@@ -64,6 +66,7 @@ my_protos/
 
 `validate/tests/py/fixtures/protos` is a working example; `validate/tests/py/fixtures/rules` uses every validation rule.
 
+<a name="installing"></a>
 ## Installing
 
 One command, run with the Python that has the requirements:
@@ -82,6 +85,7 @@ Then restart Wireshark or press Ctrl+Shift+L (**Analyze > Reload Lua Plugins**).
 Run `wireshark install` again after updating this repository. All its options: [README, section 2](../README.md#2-install-the-wireshark-tools). With `--dev` the
 plugin runs this checkout directly instead of a copy.
 
+<a name="using-it"></a>
 ## Using it
 
 **Tools > nanopb** has five items. Set protos directory and Add nanopb rules to buf protos
@@ -260,6 +264,7 @@ Whenever it meets an `Any`, it reads `type_url`, looks up the part after the
 last `/` (e.g. `demo.payloads.Command`) in the schema, and decodes `value` as
 that message, recursively. Unknown types are shown as bytes with an expert warning.
 
+<a name="protocols-and-decode-as"></a>
 ### Protocols and Decode As
 
 Every folder of the protos directory with messages of its own is also a
@@ -290,6 +295,7 @@ always validated, and more than 4 levels give `filter.depth`. The Protocol colum
 `nanopb fleet fleet.envelope.Envelope (120 bytes) [PASSED]`. The fields are the
 same as in the NANOPB tree (`nanopb.validation`, `nanopb.fleet.envelope.Envelope.version`, ...).
 
+<a name="validation-in-wireshark"></a>
 ## Validation in Wireshark
 
 Every packet decoded as a schema message gets a **Validation** subtree:
@@ -344,6 +350,7 @@ Limitations of the dissector:
 - Each UDP datagram or TCP segment payload is decoded as one whole message. There is no TCP reassembly or length-prefix framing.
 - Groups (proto2) are reported as unsupported.
 
+<a name="live-test-in-wireshark"></a>
 ## Live test in Wireshark
 
 `tests/live/live_test.py` checks both plugins in your real Wireshark. Its test
@@ -380,6 +387,7 @@ this repository with a fresh schema instead of the installed copy. This only
 works when no copy is installed, since the two would clash.
 `live_test.py checklist` regenerates `CHECKLIST.md` after you change the cases.
 
+<a name="stress-example-many-protos-one-output"></a>
 ## Stress example: many protos, one output
 
 `examples/stress/protos` has one unit, `fleet`, made of 6 protos. It also imports
@@ -418,6 +426,7 @@ Decode As uses `udp/5103` → `fleet.cmd.Command`. Then reload Lua plugins and
 open `stress.pcap`. `live_test.py setup --reset-config` switches back to the
 small test schema.
 
+<a name="command-line"></a>
 ## Command line
 
 Every menu action maps to a command of `python -m nanopb_validate` (run from
@@ -429,7 +438,7 @@ installed copy containing the tool).
     nanopb_validate gen       P --out O [--unit U] [--port-map MAP] [--no-filter] [--with-runtime] [--no-validate] [--filter-name NAME]
     nanopb_validate packets   P --out O [--unit U] [--mode ports|protocol] [--protocol-port 16000] [--port-map MAP] [--any-port 15999] [--valid 2] [--max-invalid 40] [--seed 1] [--format pcapng|pcap] [--plugins-dir D | --no-install]
     nanopb_validate wireshark load    --protos-root P [--plugins-dir D] [--port-map MAP]   (same as Set protos directory; also automatic at start) (Wireshark)
-    nanopb_validate wireshark install [--plugins-dir D] [--protos-root P] [--dev] [--include-prefix DIR] [--header-dir filter/{unit}] [--first-include FILE] [--compile-if CONFIG_COMPILE_FILTER]   (the last four are saved for Generate C; also in Set protos directory)
+    nanopb_validate wireshark install [--plugins-dir D] [--protos-root P] [--dev] [--include-prefix DIR] [--header-dir filter/{unit}] [--c-include FILE] [--h-include FILE] [--compile-if CONFIG_COMPILE_FILTER] [--optimize O2]   (saved for Generate C; also in Set protos directory; --optimize only when given)
     nanopb_validate wireshark refresh [--plugins-dir D]                                    (run by the dissector at startup)
     nanopb_validate wireshark units   --protos-root P [--names-only]
 
@@ -443,6 +452,7 @@ and the values as `.txt`) to `<out>/<unit>/data/`; see `docs/DATA_GENERATOR.md`.
 
 Output is JSON followed by a final `__EXIT__=<status>` line, which the Lua side uses to detect errors.
 
+<a name="troubleshooting"></a>
 ## Troubleshooting
 
 - **"Backend did not run"**: the `python` path in `<plugins>/nanopb/studio_config.luadata` is wrong, or points to the Windows Store stub. Run `wireshark install` again with the right Python.
@@ -452,6 +462,7 @@ Output is JSON followed by a final `__EXIT__=<status>` line, which the Lua side 
 - **A packet shows no Validation subtree**: it was not decoded as a schema message (raw tree, or claimed by another protocol). Add its port to the port map.
 - **`pb_callback_t` in the generated header**: a string, bytes or repeated field has no `max_size` / `max_count` in its `.options` file.
 
+<a name="tests"></a>
 ## Tests
 
     python -m unittest discover -s validate/tests/py -v

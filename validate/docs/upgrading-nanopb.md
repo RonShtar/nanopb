@@ -11,6 +11,7 @@ offline machine.
 - [Offline machine (no GitHub)](#offline-machine-no-github)
 - [If something fails](#if-something-fails)
 
+<a name="why-it-is-a-plain-merge"></a>
 ## Why it is a plain merge
 
 Everything this fork adds lives in `validate/`. nanopb's own files are never
@@ -28,6 +29,7 @@ edited, so a merge of a newer nanopb touches only files we never changed:
   (generator functions, options, files). If nanopb moves something, the fix goes
   there, never into nanopb's files.
 
+<a name="before-you-start"></a>
 ## Before you start
 
 - Your work is committed (`git status` shows nothing).
@@ -43,6 +45,7 @@ edited, so a merge of a newer nanopb touches only files we never changed:
 
       git remote add upstream https://github.com/nanopb/nanopb.git
 
+<a name="steps"></a>
 ## Steps
 
 **1. Make a branch for the upgrade.**
@@ -95,6 +98,7 @@ For a tag use `git rev-parse "nanopb-0.4.9.3^{commit}"`. (In Windows PowerShell,
 
     git push -u fork upgrade/nanopb
 
+<a name="offline-machine-no-github"></a>
 ## Offline machine (no GitHub)
 
 On a machine **with** internet, pack nanopb's history into one file:
@@ -108,6 +112,7 @@ Copy `nanopb-upstream.bundle` to the offline machine. There, in your checkout:
 
 Then continue with [step 1](#steps): `upstream/master` and the tags are now there.
 
+<a name="if-something-fails"></a>
 ## If something fails
 
 | What fails | What it means | What to do |

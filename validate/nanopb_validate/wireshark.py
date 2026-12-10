@@ -779,12 +779,24 @@ def cmd_install_studio(args):
         config['compile_if'] = old
     if getattr(args, 'compile_if', None) is not None:
         config['compile_if'] = ' '.join(args.compile_if.split())
+    # first_include (the earlier option, in the .c and .h) became c_include: the #ifdef it
+    # feeds is only in the .c files now.
+    old = config.pop('first_include', None)
+    if old and not config.get('c_include'):
+        config['c_include'] = old
     if getattr(args, 'first_include', None) is not None:
-        config['first_include'] = ' '.join(args.first_include.split())
+        config['c_include'] = ' '.join(args.first_include.split())
+    if getattr(args, 'c_include', None) is not None:
+        config['c_include'] = ' '.join(args.c_include.split())
+    if getattr(args, 'h_include', None) is not None:
+        config['h_include'] = ' '.join(args.h_include.split())
     if getattr(args, 'packet_sizes', None) is not None:
         config['packet_sizes'] = ''.join(args.packet_sizes.split())
-    if getattr(args, 'optimize', None) is not None:
-        config['optimize'] = args.optimize.strip().lstrip('-')
+    # O2 only when this install asks for it: an earlier install's level is not kept.
+    config['optimize'] = (getattr(args, 'optimize', None) or '').strip().lstrip('-')
+    if config['optimize']:
+        from gen import optimize_lines
+        optimize_lines(config['optimize'])   # a bad level fails here, not at Generate C
     if getattr(args, 'any_value_size', None) is not None:
         config['any_value_size'] = str(args.any_value_size) if args.any_value_size else ''
     keys = ['python', 'project', 'nanopb_root', 'protos_root', 'output_dir', 'extra_includes', 'port_map']

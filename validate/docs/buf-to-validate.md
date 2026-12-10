@@ -13,6 +13,7 @@ files work for buf **and** for this tool.
 In Wireshark the same conversion is **Tools > nanopb > Add nanopb rules to buf
 protos...**; on the command line it is also `python -m nanopb_validate wireshark buf-append`.
 
+<a name="how-it-works"></a>
 ## How it works
 
 `validate/tools/buf_to_validate.py` (one file, standard library only) adds our rules to a buf
@@ -122,6 +123,7 @@ other file stay exactly as they are.
    `check` names every field still without a size; give those a `max_size` / `max_count` in
    the protocol's `.options` file.
 
+<a name="options"></a>
 ## Options
 
 `--validate-name rules.proto` (our file's name, default `validate_rules.proto`),
@@ -130,6 +132,7 @@ buf options and import replaced by ours, buf's `validate.proto` not copied). Not
 `string.max_len` counts characters while ours counts bytes, so non-ASCII text hits our limit
 first.
 
+<a name="files-that-are-never-a-protocol"></a>
 ## Files that are never a protocol
 
 Files that only define options are never a protocol and never generated, whatever their

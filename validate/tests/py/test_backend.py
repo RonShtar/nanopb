@@ -965,19 +965,21 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(envelope['protocol_filter'], 'envelope_udp')
 
     def test_compile_if_and_header_dir(self):
-        """--compile-if puts every generated .c and .h inside '#ifdef NAME ... #endif /* NAME */'
-        (the name is never unit-prefixed); --header-dir filter/{unit} makes the generated files
+        """--compile-if puts every generated .c (never a .h) inside '#ifdef NAME ... #endif /* NAME */'
+        (the name is never unit-prefixed); --c-include / --h-include put a different first
+        #include in the .c and the .h files; --header-dir filter/{unit} makes the generated files
         include each other as "filter/<unit>/..."; the files then compile from a src/filter/<unit>/
-        tree with -DNAME, and to nothing without it."""
+        tree with -DNAME, and the .c files to nothing without it."""
 
         out = os.path.join(self.tmp, 'out')
         status, result, err = run_backend('gen-c', '--protos-root', FIXTURES, '--out', out, '--with-runtime',
                                           '--unit', 'envelope', '--header-dir', 'filter/{unit}',
                                           '--compile-if', 'CONFIG_COMPILE_FILTER',
-                                          '--first-include', 'filter_source_include.h')
+                                          '--c-include', 'filter_source_include.h',
+                                          '--h-include', 'filter_types_include.h')
         self.assertEqual(status, 0, err)
         unit_dir = os.path.join(out, 'envelope')
-        for name in ('envelope.pb.c', 'envelope_validate.c', 'envelope.pb.h', 'envelope_validate.h'):
+        for name in ('envelope.pb.c', 'envelope_validate.c'):
             with open(os.path.join(unit_dir, name)) as handle:
                 text = handle.read()
             # The project header comes first, then the gate, then everything else.
@@ -985,6 +987,22 @@ class BackendTests(unittest.TestCase):
             self.assertLess(text.index('filter_source_include.h'), text.index('#ifdef CONFIG_COMPILE_FILTER'), name)
             self.assertTrue(text.endswith('#endif /* CONFIG_COMPILE_FILTER */\n'), name)
             self.assertNotIn('#define CONFIG_COMPILE_FILTER', text, name)
+            self.assertNotIn('filter_types_include.h', text, name)
+        for name in ('envelope.pb.h', 'envelope_validate.h'):
+            with open(os.path.join(unit_dir, name)) as handle:
+                text = handle.read()
+            # Headers: their own first include, then the include guard; no gate.
+            self.assertIn(' */\n#include "filter_types_include.h"\n#ifndef NANOPB_UNIT_ENVELOPE_', text, name)
+            self.assertNotIn('CONFIG_COMPILE_FILTER', text, name)
+            self.assertNotIn('filter_source_include.h', text, name)
+        # --first-include is the older name of --c-include: the .c files only.
+        old_out = os.path.join(self.tmp, 'old')
+        status, _, err = run_backend('gen-c', '--protos-root', FIXTURES, '--out', old_out, '--unit', 'envelope',
+                                     '--first-include', 'filter_source_include.h')
+        self.assertEqual(status, 0, err)
+        for name, expected in (('envelope.pb.c', True), ('envelope.pb.h', False)):
+            with open(os.path.join(old_out, 'envelope', name)) as handle:
+                self.assertEqual('#include "filter_source_include.h"' in handle.read(), expected, name)
         with open(os.path.join(unit_dir, 'envelope.pb.c')) as handle:
             text = handle.read()
         self.assertIn('#include "filter/envelope/envelope_validate.h"', text)
@@ -1004,6 +1022,8 @@ class BackendTests(unittest.TestCase):
         shutil.copytree(unit_dir, os.path.join(src, 'filter', 'envelope'))
         with open(os.path.join(src, 'filter_source_include.h'), 'w') as handle:
             handle.write('/* the project defines CONFIG_COMPILE_FILTER here */\n')
+        with open(os.path.join(src, 'filter_types_include.h'), 'w') as handle:
+            handle.write('/* the project\'s types for the headers */\n')
         sources = [os.path.join(src, 'filter', 'envelope', f)
                    for f in os.listdir(os.path.join(src, 'filter', 'envelope')) if f.endswith('.c')]
         flags = ['-std=c99', '-Wall', '-Wextra', '-Werror', '-I', src,
@@ -1276,6 +1296,33 @@ class BackendTests(unittest.TestCase):
         from wireshark import read_lua_config
         config = read_lua_config(os.path.join(plugins, 'nanopb', 'studio_config.luadata'))
         self.assertEqual(config['protos_root'], root)
+        self.assertEqual(config['optimize'], '')
+
+    def test_install_studio_optimize_only_when_given(self):
+        """--optimize O2 is saved for Generate C only by the install that names it: a later
+        install without it turns it off. The other options (includes, gate) are kept; the
+        older first_include setting becomes c_include."""
+
+        from wireshark import read_lua_config
+        plugins = os.path.join(self.tmp, 'plugins')
+        config_path = os.path.join(plugins, 'nanopb', 'studio_config.luadata')
+        status, _, err = run_backend('install-studio', '--plugins-dir', plugins, '--optimize=-O2',
+                                     '--h-include', 'types.h', '--compile-if', 'CONFIG_COMPILE_FILTER',
+                                     '--first-include', 'filter_source_include.h')
+        self.assertEqual(status, 0, err)
+        config = read_lua_config(config_path)
+        self.assertEqual((config['optimize'], config['c_include'], config['h_include']),
+                         ('O2', 'filter_source_include.h', 'types.h'))
+        self.assertNotIn('first_include', config)
+        status, _, err = run_backend('install-studio', '--plugins-dir', plugins)
+        self.assertEqual(status, 0, err)
+        config = read_lua_config(config_path)
+        self.assertEqual(config['optimize'], '')
+        self.assertEqual((config['c_include'], config['h_include'], config['compile_if']),
+                         ('filter_source_include.h', 'types.h', 'CONFIG_COMPILE_FILTER'))
+        status, _, err = run_backend('install-studio', '--plugins-dir', plugins, '--optimize', 'fast')
+        self.assertEqual(status, 1)
+        self.assertIn('give a GCC level', err)
 
     def test_same_message_name_in_two_protocols(self):
         root = os.path.join(self.tmp, 'protos')

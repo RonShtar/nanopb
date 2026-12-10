@@ -99,11 +99,16 @@ def build_parser():
                    help='folder the generated files include each other from: --header-dir filter/{unit} gives '
                         '#include "filter/camera/camera_validate.h" ({unit} = protocol folder). Default: none')
     p.add_argument('--compile-if', metavar='NAME', action='append', default=None,
-                   help='wrap every generated .c and .h in #ifdef NAME ... #endif, so they compile only '
-                        'when the build defines NAME (e.g. CONFIG_COMPILE_FILTER); repeat: all must be defined')
-    p.add_argument('--first-include', metavar='FILE', action='append', default=None,
-                   help='#include "FILE" at the top of every generated .c and .h, before the --compile-if '
+                   help='wrap every generated .c in #ifdef NAME ... #endif, so the code compiles only '
+                        'when the build defines NAME (e.g. CONFIG_COMPILE_FILTER); the .h files are not '
+                        'wrapped; repeat: all must be defined')
+    p.add_argument('--c-include', metavar='FILE', action='append', default=None,
+                   help='optional: #include "FILE" at the top of every generated .c, before the --compile-if '
                         'gate (e.g. filter_source_include.h, the header that defines CONFIG_COMPILE_FILTER)')
+    p.add_argument('--h-include', metavar='FILE', action='append', default=None,
+                   help='optional: #include "FILE" at the top of every generated .h (e.g. project_types.h)')
+    # Older name of --c-include (it was put in the .h files too).
+    p.add_argument('--first-include', metavar='FILE', action='append', default=None, help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_gen_c)
 
     p = sub.add_parser('gen-data', help='generate encoded sample messages')
@@ -200,13 +205,18 @@ def build_parser():
     p.add_argument('--header-dir', default=None, metavar='DIR',
                    help='Generate C: generated files include each other as "DIR/<file>" (filter/{unit}); saved')
     p.add_argument('--compile-if', default=None, metavar='NAMES',
-                   help='Generate C: wrap every .c/.h in #ifdef NAME ... #endif (space separated: all); saved')
-    p.add_argument('--first-include', default=None, metavar='FILES',
-                   help='Generate C: #include these (space separated) before the #ifdef; saved')
+                   help='Generate C: wrap every .c in #ifdef NAME ... #endif (space separated: all); saved')
+    p.add_argument('--c-include', default=None, metavar='FILES',
+                   help='Generate C, optional: #include these (space separated) first in every .c, before the '
+                        '#ifdef; saved')
+    p.add_argument('--h-include', default=None, metavar='FILES',
+                   help='Generate C, optional: #include these (space separated) first in every .h; saved')
+    p.add_argument('--first-include', default=None, metavar='FILES', help=argparse.SUPPRESS)
     p.add_argument('--any-value-size', type=int, default=None, metavar='BYTES',
                    help='Generate C and packets: google.protobuf.Any.value bytes (0 = computed); saved')
     p.add_argument('--optimize', default=None, metavar='LEVEL',
-                   help='Generate C: #pragma GCC optimize (e.g. O2) in every generated .c; saved')
+                   help='Generate C: #pragma GCC optimize (e.g. O2) in every generated .c; only when given: '
+                        'an install without --optimize clears it')
     p.add_argument('--packet-sizes', default=None, metavar='LIST',
                    help='Generate packets: --sizes for the test packets (small,medium,large,fragmented); saved')
     p.set_defaults(func=cmd_install_studio)
